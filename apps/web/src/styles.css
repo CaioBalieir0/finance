@@ -1,0 +1,22 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { font-family: 'Avenir Next', 'Segoe UI', ui-sans-serif, system-ui, sans-serif; color: #17221f; background: #f3f5f0; font-synthesis: none; text-rendering: optimizeLegibility; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, input, select { font: inherit; }
+.font-display { font-family: 'Avenir Next', 'Segoe UI', ui-sans-serif, system-ui, sans-serif; }
+.nav-pill { display: inline-flex; align-items: center; gap: .45rem; border-radius: .75rem; padding: .6rem .8rem; font-size: .75rem; font-weight: 700; color: #718078; text-decoration: none; transition: all .2s ease; }
+.nav-pill:hover { color: #173d36; background: #eef3ec; }
+.nav-pill-active { background: #173d36; color: #d9f99d; box-shadow: 0 5px 13px rgba(23,61,54,.14); }
+.nav-pill-active:hover { background: #173d36; color: #d9f99d; }
+.month-tab { border: 1px solid rgba(193,210,198,.35); border-radius: 999px; padding: .55rem .85rem; color: #c1d2c6; font-size: .8rem; font-weight: 700; background: transparent; transition: all .2s ease; cursor: pointer; }
+.month-tab:hover { border-color: #d9f99d; color: #d9f99d; }
+.month-tab-active { border-color: #d9f99d; background: #d9f99d; color: #173d36; }
+.summary-card { min-height: 170px; border-radius: 23px; padding: 1.35rem; border: 1px solid transparent; }
+.summary-mint { background: #e1f1e3; border-color: #c9e6cc; }
+.summary-coral { background: #f8e8e4; border-color: #f0d5ce; }
+.summary-lime { background: #e8f2d1; border-color: #dce9bf; }
+.summary-sand { background: #f8efd8; border-color: #f0e3bb; }
+@media (max-width: 640px) { .summary-card { min-height: 145px; } }

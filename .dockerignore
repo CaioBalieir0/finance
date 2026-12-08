@@ -1,0 +1,7 @@
+node_modules
+dist
+.turbo
+coverage
+.git
+.env
+2026-10.json
