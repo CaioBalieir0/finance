@@ -2,24 +2,27 @@ import { zValidator } from '@hono/zod-validator'
 import { monthSchema } from '@finance/contracts'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { Scalar } from '@scalar/hono-api-reference'
+import { openAPIRouteHandler } from 'hono-openapi'
 import { desc, eq } from 'drizzle-orm'
 import { db } from './db'
 import { months } from './schema'
+import { getMonthDocumentation, healthDocumentation, importMonthDocumentation, listMonthsDocumentation } from './openapi'
 
 const app = new Hono()
 const corsOrigin = process.env.CORS_ORIGIN ?? 'http://localhost:5173'
 
 app.use('*', cors({ origin: corsOrigin }))
 
-app.get('/api/health', (context) => context.json({ status: 'ok' }))
+app.get('/api/health', healthDocumentation, (context) => context.json({ status: 'ok' }))
 
-app.get('/api/months', async (context) => {
+app.get('/api/months', listMonthsDocumentation, async (context) => {
   const rows = await db.select().from(months).orderBy(desc(months.id))
   const data = rows.map((month) => monthSchema.parse(month))
   return context.json({ months: data })
 })
 
-app.get('/api/months/:id', async (context) => {
+app.get('/api/months/:id', getMonthDocumentation, async (context) => {
   const [row] = await db.select().from(months).where(eq(months.id, context.req.param('id')))
   if (!row) {
     return context.json({ message: 'Mês não encontrado.' }, 404)
@@ -28,7 +31,7 @@ app.get('/api/months/:id', async (context) => {
   return context.json(monthSchema.parse(row))
 })
 
-app.post('/api/months/import', zValidator('json', monthSchema), async (context) => {
+app.post('/api/months/import', importMonthDocumentation, zValidator('json', monthSchema), async (context) => {
   const month = context.req.valid('json')
   await db
     .insert(months)
@@ -47,6 +50,24 @@ app.post('/api/months/import', zValidator('json', monthSchema), async (context) 
 
   return context.json({ month, imported: true }, 201)
 })
+
+app.get('/api/openapi.json', openAPIRouteHandler(app, {
+  documentation: {
+    info: {
+      title: 'Minhas financas API',
+      version: '1.0.0',
+      description: 'API local e pessoal de documentos financeiros mensais. Sem autenticacao. Valores monetarios em reais (BRL).',
+    },
+  },
+  exclude: ['/api/docs', '/api/openapi.json'],
+}))
+
+app.get('/api/docs', Scalar({
+  url: '/api/openapi.json',
+  pageTitle: 'Minhas financas | API',
+  persistAuth: false,
+  telemetry: false,
+}))
 
 app.onError((error, context) => {
   console.error(error)

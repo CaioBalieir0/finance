@@ -30,6 +30,17 @@ docker compose up --build
 
 Nesse modo, o painel fica em `http://localhost:4173`.
 
+## Documentação da API
+
+Com a API em execução, acesse:
+
+- Scalar (documentação interativa): `http://localhost:3333/api/docs`.
+- Especificação OpenAPI em JSON: `http://localhost:3333/api/openapi.json`.
+
+A especificação é gerada automaticamente a partir dos contratos Zod compartilhados e dos metadados das rotas. Ela documenta health check, listagem e consulta de meses e importação, incluindo parâmetros, exemplos e respostas de erro. O Scalar permite testar as requisições diretamente contra a API local, sem proxy externo. A importação cria ou substitui os dados do mês informado.
+
+A interface Scalar carrega seus assets de uma CDN e precisa de acesso à internet para abrir. Isso não altera o funcionamento local do painel ou da API. A documentação e o JSON OpenAPI não exigem conexão com o PostgreSQL; consultas e importações exigem o banco. A API não tem autenticação e deve ser usada apenas no ambiente local e pessoal.
+
 ## Verificação e build
 
 ```bash
@@ -39,7 +50,9 @@ pnpm test
 pnpm build
 ```
 
-Os testes ficam somente em `apps/api`, como definido para esta versão. Eles cobrem formatação em reais, fechamento das categorias e ocultação de `sem-categoria`.
+Os testes ficam somente em `apps/api`, como definido para esta versão. Eles cobrem formatação em reais, fechamento das categorias, ocultação de `sem-categoria`, as rotas de documentação, os schemas OpenAPI e a preservação dos erros de validação da importação. Os testes não exigem PostgreSQL.
+
+O GitHub Actions executa essas quatro verificações em pushes e pull requests, usando Node 22 e a versão do pnpm definida no `package.json`. O workflow também pode ser disparado manualmente pela aba Actions. O CI não precisa de PostgreSQL nem de secrets.
 
 ## Dados e novo mês
 

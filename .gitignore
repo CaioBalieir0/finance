@@ -4,3 +4,4 @@ dist
 .env
 coverage
 /2026-10.json
+/docs/superpowers/
