@@ -68,7 +68,8 @@ export function createLoanService(pool: Pool, today: () => string = loanToday) {
       return transaction(async (client) => {
         const inserted = await client.query('INSERT INTO people (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id, name', [data.id, data.name])
         const existing = inserted.rows[0] ?? (await client.query('SELECT id, name FROM people WHERE id = $1', [data.id])).rows[0]
-        if (!existing || !sameRecord(existing, data)) throw new LoanError(409, 'ID da pessoa ja utilizado.')
+        if (!existing) throw new LoanError(409, 'Ja existe uma pessoa com esse nome.')
+        if (!sameRecord(existing, data)) throw new LoanError(409, 'Este cadastro ja existe com outros dados.')
         return { person: personSchema.parse(existing), created: inserted.rows.length > 0 }
       })
     },

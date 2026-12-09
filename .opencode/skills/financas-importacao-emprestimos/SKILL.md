@@ -59,7 +59,7 @@ Confira novamente os arquivos ao usar a skill; esta referência não substitui o
 - A API não valida correspondência entre mês e data, duplicidade de transações, completude do detalhamento nem igualdade dos detalhes com os totais. Faça essas verificações antes do envio, em centavos, sem usar a tolerância numérica da API para esconder diferenças.
 - `savedNet` atualmente é não negativo. Se os resgates superarem as aplicações, o mês real não é representável pelo contrato: bloqueie o POST e informe a limitação. Não zere o líquido, não omita resgates e não os transforme em renda. Uma alteração de API requer autorização separada.
 - Há ledger persistente de empréstimos, separado dos documentos mensais, nas tabelas `people`, `loans` e `loan_repayments`. A tela `/emprestimos` funciona mesmo sem meses importados, com cadastro de pessoas, empréstimos, devoluções parciais inclusive em dinheiro, conferência explícita e histórico/saldos por pessoa.
-- O resumo mensal aceita `loansLentTotal` e `loanRepaymentsTotal` opcionais, em reais BRL, apenas para principal bancário do recorte. Ausência equivale a zero nas equações e preserva JSONs antigos sem acrescentar campos. O ledger usa centavos inteiros e não sincroniza esses resumos automaticamente; veja a seção 5.1.
+- O painel compõe os meses com o ledger: empréstimo é gasto no mês de `lentOn`; devolução é ganho no mês de `paidOn`, inclusive dinheiro. Essa projeção não modifica os documentos importados nem os totais bancários `statement*`. O ledger usa centavos; os meses usam reais. `transactions[].loanMovementId` vincula uma saída já contabilizada ao UUID do empréstimo, ou uma entrada ao UUID da devolução, evitando dupla soma. Os agregados `loansLentTotal` e `loanRepaymentsTotal` permanecem aceitos como formato legado de principal bancário; veja a seção 5.1.
 
 ## 2. Receba e inventarie os CSVs
 
@@ -161,6 +161,8 @@ Gasto real: compra, Pix para pessoa com finalidade de gasto, tarifa, juros, assi
 
 Some o valor absoluto em `summary.expenseTotal`, detalhe em `categories` e inclua em `transactions` com `type: "expense"` e `amount` negativo, conforme o contrato confirmado.
 
+Os mesmos totais `incomeTotal` e `expenseTotal` podem conter, por decisão do Caio, devoluções bancárias e empréstimos concedidos já vinculados ao ledger (seção 5.1). Nesse caso são totais de fluxo de caixa, não somente renda nova/consumo. A cobertura do detalhamento deve considerar todos os movimentos incluídos nesses totais.
+
 ### Guardado/aplicado
 
 Transferência para poupança, cofrinho, RDB, CDB, investimento ou reserva dentro do próprio patrimônio.
@@ -196,7 +198,7 @@ Relacione com a despesa original quando possível. Siga o contrato do projeto: r
 
 Distinga dinheiro que o Caio tomou emprestado (obrigação a pagar) de dinheiro que ele emprestou a outra pessoa (valor a receber). Entrada de crédito não é automaticamente renda; saída de principal emprestado não é consumo; devolução desse principal não é renda nova. Pergunte se a natureza não estiver clara. O controle a seguir trata dos empréstimos concedidos pelo Caio, não de dívidas dele com bancos ou terceiros.
 
-Principal concedido pelo Caio e devolvido por banco é representável nos campos opcionais do resumo, sem bloquear o mês só por haver empréstimos. Crédito tomado pelo Caio e amortização das dívidas dele não são suportados por esse ledger nem por esses campos. Se crédito tomado, estorno ou outra natureza confirmada não couber nas equações e sinais atuais, bloqueie o envio do mês afetado e explique a limitação. Confirmação da natureza não autoriza falsificar sua classificação para a API aceitar.
+Por decisão do Caio, o painel trata principal concedido como gasto mensal e devolução como ganho mensal para acompanhar fluxo de caixa, sem confundir isso com consumo ou renda nova. Para movimentos bancários já contabilizados no documento importado, use `expense`/`income`, categorias/fontes correspondentes e `loanMovementId` para vinculá-los ao ledger. Não repita o valor nos agregados legados. Crédito tomado pelo Caio e amortização das dívidas dele não são suportados por esse ledger. Se outra natureza confirmada não couber no contrato, bloqueie o envio e explique a limitação, sem falsificar sua classificação.
 
 ## 5.1. Controle de empréstimos concedidos e valores a receber
 
@@ -240,7 +242,7 @@ Informe o período e a completude das fontes consultadas. Sem histórico complet
 
 ### Persistência e contrato do ledger
 
-Consulte `GET /api/loans` antes de cadastrar: retorna `{ people, loans }`, com todo o histórico, não apenas o mês. `GET /api/loans/:id` retorna `{ loan }`. Cada empréstimo contém `repayments`, `repaidCents`, `remainingCents` e `confirmedOn` (data ou `null`); cada devolução contém `loanId`. Pessoas de mesmo nome podem ser distintas: confirme o UUID, sem fundir cadastros pelo nome.
+Consulte `GET /api/loans` antes de cadastrar: retorna `{ people, loans }`, com todo o histórico, não apenas o mês. `GET /api/loans/:id` retorna `{ loan }`. Cada empréstimo contém `repayments`, `repaidCents`, `remainingCents` e `confirmedOn` (data ou `null`); cada devolução contém `loanId`. Nomes são únicos, ignorando maiúsculas/minúsculas e espaços extras. Reutilize o cadastro existente somente para a mesma pessoa; em dúvida de identidade, pergunte pelo nome/contexto. Para homônimos reais, peça um nome identificador distinto aprovado pelo Caio, sem mesclar pessoas nem expor UUIDs na interface. UUIDs são referências internas da API.
 
 Após autorização do Caio, use `Content-Type: application/json` e os campos exatos abaixo. Os schemas de escrita são estritos: não envie campos extras nem os `null`/campos calculados da resposta como payload de criação.
 
@@ -261,15 +263,15 @@ Após autorização do Caio, use `Content-Type: application/json` e os campos ex
 
 Antes de cada escrita, mostre pessoa, operação, valor, data e efeito no saldo; obtenha autorização, salvo autorização direta já dada na conversa para essa operação. Em timeout/erro de resultado incerto, **consulte o remoto antes de qualquer retry intencional**: `GET /api/loans` para pessoa ou `GET /api/loans/:id` para empréstimo/devolução/conferência. Compare UUID, campos e histórico com o payload aprovado. Se já persistiu, não repita; se não conseguir verificar, mantenha resultado desconhecido. Só após verificar ausência e manter a autorização, repita intencionalmente o mesmo UUID/payload; não há retry automático. Após sucesso, confira por leitura e informe separadamente o que foi salvo e o que ficou pendente. Não trate `409` como sucesso.
 
-### Ledger e mês são independentes
+### Documentos preservados e composição mensal
 
-Registrar pessoa, empréstimo, devolução ou conferência **não altera documentos mensais**, e importar um mês não cria nem atualiza o ledger. Não prometa sincronização automática nem importe o mês inteiro só para registrar dinheiro recebido em espécie. A autorização de uma escrita não autoriza implicitamente a outra.
+Registrar pessoa, empréstimo, devolução ou conferência **não altera documentos mensais**, e importar um mês não cria nem atualiza o ledger. O painel, entretanto, compõe automaticamente os gastos e ganhos mensais com esses registros, inclusive em meses sem extrato. Dinheiro recebido em espécie entra nos ganhos da projeção, não nos créditos bancários do documento. Não importe o mês inteiro só para registrar dinheiro. A autorização de uma escrita não autoriza implicitamente a outra.
 
-Para movimentos bancários confirmados do recorte, some principal concedido em `summary.loansLentTotal` e principal recebido em `summary.loanRepaymentsTotal`, em reais. Não inclua dinheiro em espécie nesses campos nem em `statement*`. Preserve a reconciliação de cada fluxo e use a mesma proveniência no controle mensal externo ao payload e no `sourceKey` do ledger quando banco/conta/ID original forem conhecidos (por exemplo, `banco:conta:ID`). Não adivinhe identificadores nem suponha que `sourceKey` vincule automaticamente o mês; o JSON mensal não tem esse campo. Sem ID original, mantenha evidência interna e resolva duplicidade com o Caio antes de gravar.
+Para movimentos bancários confirmados já incluídos nos gastos/ganhos do extrato, detalhe a saída como `expense` e a entrada como `income`, com `loanMovementId` apontando respectivamente para o UUID do empréstimo ou da devolução, nunca o da pessoa. A soma já está nas categorias/fontes e em `expenseTotal`/`incomeTotal`; a projeção não soma de novo. Vínculos exigem data, valor e tipo exatos, um único lançamento por movimento e mês correspondente. Nome, data e valor coincidentes sem vínculo não autorizam deduplicação. Preserve também a proveniência original em `sourceKey` quando conhecida, mas ela não substitui `loanMovementId`.
 
-`transactions` mensal continua aceitando somente `income`, `expense`, `saving`, `redemption`. Não invente `loan`/`repayment`, categoria, fonte de renda ou um desses quatro tipos para encaixar principal. O detalhe de principal fica no ledger e na memória de reconciliação, não na lista mensal.
+Os agregados opcionais `summary.loansLentTotal` e `summary.loanRepaymentsTotal` são o formato legado, apenas para principal bancário ainda separado dos gastos/ganhos do documento. Não some o mesmo valor nesses campos e em `expenseTotal`/`incomeTotal`. Se agregados legados coexistirem com movimentos bancários não vinculados no ledger para o mesmo mês, o painel bloqueia a soma ambígua e pede conciliação. Para migrar, detalhe os movimentos vinculados, transfira os valores para categorias/fontes e gastos/ganhos, retire-os dos agregados antigos e preserve `statement*`; isso exige autorização para substituir o documento. Dinheiro em espécie fica apenas no ledger e na projeção, nunca em `statement*` ou nesses agregados.
 
-Exemplo fictício de outubro: renda R$ 1.000, despesa R$ 100, aplicação R$ 200, resgate R$ 50, principal concedido por banco R$ 500 e devolvido por Pix R$ 150. Use `savedNet = 150`, `loansLentTotal = 500`, `loanRepaymentsTotal = 150`, `statementIncomeTotal = 1200` e `statementExpenseTotal = 800`. Uma devolução adicional de R$ 100 em dinheiro reduz o saldo no ledger, mas não muda nenhum total bancário mensal. Sem fluxos de principal, omita os dois opcionais: as equações antigas continuam válidas.
+Exemplo fictício de outubro: renda R$ 1.000, compras R$ 100, aplicação R$ 200, resgate R$ 50, empréstimo bancário R$ 500 e devolução Pix R$ 150. Com ambos os movimentos vinculados, o documento tem `incomeTotal = 1150`, `expenseTotal = 600`, `savedNet = 150`, `statementIncomeTotal = 1200` e `statementExpenseTotal = 800`, sem repetir principal nos opcionais. Uma devolução adicional de R$ 100 em dinheiro no ledger faz o painel mostrar ganhos R$ 1.250, gastos R$ 600 e o saldo da dívida reduzido, preservando os totais bancários do documento. A projeção do painel não é payload de reimportação.
 
 Não grave dívidas reais na skill nem confie só na memória da conversa. Sem acesso ao ledger, entregue relatório separado e diga que não foi salvo/verificado no app; qualquer controle auxiliar deve usar local protegido autorizado, fora do versionamento. Não altere a aplicação durante uma importação sem autorização específica.
 
@@ -339,7 +341,7 @@ Use fontes existentes no projeto. Exemplos conhecidos:
 
 Não crie fonte nova sem confirmar. Se uma entrada relevante não couber nas fontes existentes, pergunte ao Caio se deve usar `outras-entradas` ou criar uma fonte nova no projeto.
 
-Resgate de investimento, transferência entre contas próprias e devolução de principal emprestado não entram em `incomeSources`.
+Resgate de investimento e transferência entre contas próprias não entram em `incomeSources`. Devolução bancária de principal já contabilizada como ganho usa a fonte `devolucoes-emprestimos` (Devoluções de empréstimos) e vínculo `loanMovementId`; principal concedido usa a categoria `emprestimos-concedidos` (Empréstimos concedidos). Esses dois identificadores são usados pela composição do painel. Não coloque dinheiro em espécie no documento bancário: o ledger já o acrescenta aos ganhos da projeção.
 
 ## 9. Pergunte as dúvidas de forma agrupada e objetiva
 
@@ -397,12 +399,12 @@ Validações obrigatórias antes de mostrar como pronto ou enviar:
 - `currency` é `BRL` e todos os valores do payload estão efetivamente em reais.
 - `summary.incomeTotal` é a soma de `incomeSources[].total`.
 - `summary.expenseTotal` é a soma de `categories[].total`.
-- Se `transactions` contiver todas as despesas operacionais, a soma dos valores absolutos das transações `expense` deve fechar com `summary.expenseTotal`.
+- Se `transactions` contiver todos os gastos incluídos no resumo (compras e principal concedido já contabilizado), a soma dos valores absolutos das transações `expense` deve fechar com `summary.expenseTotal`.
 - Para cada categoria, a soma das transações daquela categoria deve fechar com `categories[].total`, quando as transações detalhadas representarem todas as despesas.
 - `summary.savedNet = summary.savedApplied - summary.savedRedeemed`.
 - `summary.statementIncomeTotal = incomeTotal + savedRedeemed + (loanRepaymentsTotal ?? 0)`, sem transferências próprias excluídas do recorte nem dinheiro em espécie.
 - `summary.statementExpenseTotal = expenseTotal + savedApplied + (loansLentTotal ?? 0)`, sem transferências próprias, liquidações de fatura já detalhadas nem dinheiro em espécie.
-- Principal bancário concedido/devolvido fecha com os campos opcionais do resumo e a memória de reconciliação, sem entrar nas quatro classes de `transactions`, nas categorias ou fontes de renda. O ledger foi conciliado separadamente; seus totais históricos não são os fluxos bancários do mês.
+- Principal bancário concedido/devolvido fecha com a memória de reconciliação, em lançamentos `expense`/`income` vinculados por `loanMovementId` e já incluídos nas categorias/fontes e gastos/ganhos, ou no formato legado separado, nunca nos dois. O ledger foi conciliado separadamente; dinheiro só entra nos ganhos da projeção, não nos totais bancários.
 - Transferências entre contas próprias e pagamentos de fatura já detalhados não podem inflar receita/despesa operacional.
 - Totais de categoria e fonte são não negativos; IDs não se repetem dentro de cada lista.
 - Tipos, sinais e referências de `transactions` respeitam a tabela acima; valores zero não são transações válidas.
@@ -472,7 +474,7 @@ CSV bancário é dado sensível.
 - “Todo Pix para essa pessoa é empréstimo”: confirme a finalidade de cada lançamento não esclarecido.
 - “Não encontrei devolução no CSV, então não pagou”: pergunte sobre dinheiro, outras contas e pagamentos parciais antes de concluir.
 - “O empréstimo foi de outro mês, então não entra no saldo”: a dívida continua até a quitação ou ajuste confirmado, sem duplicar o histórico.
-- “Importar o mês atualiza a dívida”: ledger e documentos mensais são independentes, com unidades e autorizações próprias.
+- “Importar o mês atualiza a dívida”: importar não escreve no ledger. O painel compõe os dois históricos sem modificar documentos; `loanMovementId` impede somar novamente um movimento já contabilizado.
 - “Outro UUID com o mesmo sourceKey será mesclado”: retorna `409`; confira o registro existente, sem contornar o conflito.
 - “Recebeu em dinheiro, vou somar às entradas do banco”: atualize apenas o ledger, sem inventar fluxo bancário.
 - “A data é obrigatória, então vou usar hoje”: pergunte a data real e deixe a escrita pendente.
@@ -506,8 +508,8 @@ Antes de dizer que terminou, confirme os itens aplicáveis. Uma consulta somente
 - [ ] Nenhuma categoria inventada.
 - [ ] Totais reconciliados em centavos.
 - [ ] Créditos e débitos brutos reconciliados com o recorte e cobertura dos detalhes informada.
-- [ ] Schema atual conferido; principal bancário nos opcionais em reais, ausentes tratados como zero; dinheiro em espécie fora dos totais bancários e principal fora das quatro classes de transação.
-- [ ] Ledger e mês reconciliados e autorizados separadamente, sem prometer sincronização; limitações de crédito tomado, moeda, sinais e `savedNet` resolvidas ou registradas como bloqueio sem adulterar dados.
+- [ ] Schema atual conferido; principal bancário já contabilizado em gastos/ganhos vinculado por `loanMovementId`, sem repetir nos opcionais legados em reais; dinheiro em espécie fora dos totais bancários e presente nos ganhos compostos pelo ledger.
+- [ ] Ledger e documento reconciliados e autorizados separadamente; composição mensal explicada sem prometer escrita automática, vínculos `loanMovementId` conferidos e sem dupla soma; limitações de crédito tomado, moeda, sinais e `savedNet` resolvidas sem adulterar dados.
 - [ ] Se importável, prévia mostrada ou autorização direta confirmada.
 - [ ] Resultado informado corretamente: POST autorizado com contrato confirmado, JSON validado entregue para envio manual, ou POST bloqueado com reconciliação/relatório entregue e motivo explicado.
 - [ ] Se houve envio, resultado conferido depois, quando possível; limitações de verificação informadas.

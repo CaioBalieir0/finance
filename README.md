@@ -50,9 +50,7 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` executa apenas a suíte básica de `apps/api`: health check, rejeição de importação inválida, totais financeiros e fluxos principais de pessoas, empréstimos, devoluções e conferência de saldo. Mantém também proteção contra devolução duplicada e pagamento acima do saldo. O banco é simulado; a suíte não exige PostgreSQL nem verifica persistência ou concorrência reais.
-
-O frontend não tem testes automatizados; suas verificações são lint, TypeScript e build de produção. Não há suítes adicionais de documentação, contratos, exportação ou integração com PostgreSQL.
+`pnpm test` executa as suítes da API e do frontend: fluxos financeiros, composição mensal dos empréstimos, dinheiro, vínculos explícitos sem dupla contagem e ausência de UUIDs no texto da interface e nos rótulos acessíveis. Os testes básicos não exigem PostgreSQL. A suíte `people.integration.test.ts` verifica unicidade e cadastros concorrentes em PostgreSQL quando `TEST_DATABASE_URL` aponta explicitamente para um banco descartável cujo nome contém `_test`; nunca use o banco pessoal. A suíte aplica migrações e cria apenas dados fictícios nesse banco.
 
 O GitHub Actions executa lint, TypeScript do frontend, testes da API e build de todos os pacotes em pushes e pull requests, usando Node 22 e a versão do pnpm definida no `package.json`. Os builds da API e dos contratos já verificam os tipos, evitando repetir essa etapa no CI. O workflow também pode ser disparado manualmente pela aba Actions. O CI não precisa de PostgreSQL nem de secrets.
 
@@ -83,7 +81,9 @@ JSON inválido ou inconsistente retorna `400` com a mensagem de validação, sem
 
 Acesse `/emprestimos`, mesmo sem meses importados. A tela cadastra pessoas e empréstimos, registra devoluções parciais por Pix, transferência, dinheiro ou outro meio, e mostra histórico e saldo por pessoa entre meses. Os formulários exigem confirmação explícita da finalidade e do recebimento. Antes de conferir saldo em aberto, verifique pagamentos fora do extrato, inclusive dinheiro; ausência de crédito não prova falta de pagamento. Datas desconhecidas exigem esclarecimento, não uma data inventada para salvar.
 
-O ledger persiste em `people`, `loans` e `loan_repayments`, separado do JSONB mensal. Ele trata somente de principal concedido a terceiros, não de crédito tomado pelo usuário, juros automáticos ou perdão/ajuste de dívida. Não há sincronização automática em nenhuma direção entre ledger e meses.
+O ledger persiste em `people`, `loans` e `loan_repayments`, separado do JSONB mensal. Ele trata somente de principal concedido a terceiros, não de crédito tomado pelo usuário, juros automáticos ou perdão/ajuste de dívida. Nomes de pessoas são únicos, ignorando maiúsculas/minúsculas e espaços extras. Essa regra é garantida por índice único no PostgreSQL, inclusive em cadastros simultâneos. UUIDs continuam internos e não aparecem nos textos ou rótulos acessíveis da interface. A migração de unicidade não mescla nem exclui pessoas: se houver duplicatas preexistentes, resolva a identidade antes de aplicá-la.
+
+O painel compõe os meses em memória a partir dos documentos importados e do ledger: principal emprestado é **gasto no mês de `lentOn`**, na categoria **Empréstimos concedidos**; cada devolução é **ganho no mês de `paidOn`**, na fonte **Devoluções de empréstimos**, inclusive dinheiro. Meses que tenham somente empréstimos ou devoluções também aparecem. Resumos, tabelas, gráficos e exportações usam a mesma composição. Não são gravadas cópias nos meses, e reimportar um extrato não apaga o ledger. Os totais bancários `statement*` permanecem os do extrato, sem inventar crédito bancário para dinheiro recebido em espécie. O mês composto é uma projeção para consulta, não um payload para reimportação.
 
 | Método e rota | Payload ou resposta |
 |---|---|
@@ -107,12 +107,14 @@ statementIncomeTotal = incomeTotal + savedRedeemed + (loanRepaymentsTotal ?? 0)
 statementExpenseTotal = expenseTotal + savedApplied + (loansLentTotal ?? 0)
 ```
 
-Ausência dos opcionais vale zero e preserva JSONs antigos. Dinheiro em espécie reduz a dívida no ledger, mas nunca cria fluxo bancário mensal. `transactions` ainda aceita somente `income`, `expense`, `saving`, `redemption`: não force principal nesses tipos, categorias ou fontes de renda. Seu detalhamento permanece no ledger e na reconciliação de origem, separadamente autorizados e conferidos.
+Ausência dos opcionais vale zero e preserva JSONs antigos. Esses agregados são o formato legado para principal bancário separado dos gastos/ganhos do documento importado; a composição também os apresenta como gastos/ganhos. Dinheiro em espécie reduz a dívida e entra nos ganhos do painel, mas nunca cria fluxo bancário no documento importado.
+
+Quando um empréstimo ou devolução já estiver contabilizado em `expenseTotal`/`incomeTotal` do extrato importado, o lançamento `expense`/`income` correspondente pode conter `loanMovementId`: UUID do **empréstimo** na saída ou UUID da **devolução** na entrada. Esse vínculo explícito impede uma segunda soma pelo ledger. Não use o UUID da pessoa nem `sourceKey` como substituto. Data, tipo e valor devem corresponder exatamente, e o vínculo não pode se repetir. Sem vínculo, coincidências de data/valor/nome não autorizam deduplicação automática. Para novas importações bancárias, prefira esse detalhamento vinculado, já incluído nas categorias/fontes e nos totais oficiais, sem somar o mesmo valor novamente nos agregados legados. Se houver principal bancário nos agregados legados e também movimentos não vinculados no ledger para o mesmo mês, a tela pede conciliação em vez de adivinhar a sobreposição. A API de meses continua retornando os documentos importados, não a projeção do painel.
 
 ## Consulta na interface
 
 - As visões mensais fazem apenas GET. Busca, período inclusivo, tipo, categoria e ordenação são estados locais, sem escrita. A tela `/emprestimos` também faz POST nas rotas do ledger descritas acima.
-- “Todos os meses” soma os resumos e categorias recebidos. As médias usam a quantidade de meses disponíveis, inclusive meses sem lançamentos detalhados.
+- “Todos os meses” soma os resumos e categorias compostos a partir dos extratos e empréstimos. As médias usam a quantidade de meses disponíveis, inclusive meses sem extrato ou sem lançamentos detalhados.
 - Todos os lançamentos recebidos aparecem sem paginação, com contagem e total filtrado com sinal. Esse total pode diferir dos resumos oficiais quando o detalhamento é uma amostra.
 - Clique na tabela de categorias ou nas barras para filtrar os detalhes. “Sem categoria” mostra quantidade e total dos lançamentos recebidos nessa categoria.
 - Trocar o mês limpa os filtros; limpar a categoria preserva os demais filtros. A evolução compara todos os meses disponíveis, independentemente do filtro dos detalhes.

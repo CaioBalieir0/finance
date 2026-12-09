@@ -1,4 +1,4 @@
-import { check, date, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import type { Category, IncomeSource, Summary, Transaction } from '@finance/contracts'
 
@@ -16,7 +16,10 @@ export const months = pgTable('months', {
 export const people = pgTable('people', {
   id: uuid('id').primaryKey(),
   name: text('name').notNull(),
-}, (table) => ({ nameNotBlank: check('people_name_not_blank', sql`length(btrim(${table.name})) > 0`) }))
+}, (table) => ({
+  nameNotBlank: check('people_name_not_blank', sql`length(btrim(${table.name})) > 0`),
+  uniqueName: uniqueIndex('people_name_unique').on(sql`lower(btrim(regexp_replace(${table.name}, '[[:space:]]+', ' ', 'g')))`),
+}))
 
 export const loans = pgTable('loans', {
   id: uuid('id').primaryKey(),

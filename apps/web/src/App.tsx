@@ -4,6 +4,8 @@ import { Alert, Button, CircularProgress } from '@mui/material'
 import { Database, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { fetchMonths } from './api'
+import { fetchLoans } from './loans-api'
+import { composeLoanMonths } from './loan-months'
 import { ChartsView } from './components/ChartsView'
 import { CategoryTable } from './components/CategoryTable'
 import { TransactionsSection } from './components/TransactionsSection'
@@ -14,16 +16,24 @@ import type { Month } from '@finance/contracts'
 export default function App() {
   const location = useLocation()
   const monthsQuery = useQuery({ queryKey: ['months'], queryFn: fetchMonths })
+  const loansQuery = useQuery({ queryKey: ['loans'], queryFn: fetchLoans })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [categoryFilter, setCategoryFilter] = useState('all')
 
-  const months = monthsQuery.data ?? []
+  const refresh = () => Promise.all([monthsQuery.refetch(), loansQuery.refetch()])
+  if (monthsQuery.isPending || loansQuery.isPending) return <LoadingState />
+  if (monthsQuery.isError || loansQuery.isError) return <ErrorState message={monthsQuery.error?.message ?? loansQuery.error!.message} onRetry={refresh} />
+
+  let months: Month[]
+  try {
+    months = composeLoanMonths(monthsQuery.data, loansQuery.data)
+  } catch (error) {
+    return <ErrorState message={(error as Error).message} onRetry={refresh} />
+  }
   const allMonths = selectedId === 'all'
   const selectedMonth = allMonths ? aggregateMonths(months) : months.find((month) => month.id === selectedId) ?? months[0]
   const selectMonth = (id: string) => { setSelectedId(id); setCategoryFilter('all') }
 
-  if (monthsQuery.isPending) return <LoadingState />
-  if (monthsQuery.isError) return <ErrorState message={monthsQuery.error.message} onRetry={() => monthsQuery.refetch()} />
   if (months.length === 0) return <EmptyState />
   if (!selectedMonth) return <ErrorState message="O mês selecionado não está disponível." onRetry={() => setSelectedId(null)} />
 
@@ -44,7 +54,7 @@ export default function App() {
       <main className="mx-auto max-w-[1480px] px-5 pb-16 pt-8 lg:px-10">
         <div className="mb-5 flex flex-col justify-between gap-3 md:flex-row md:items-center">
           <div><p className="eyebrow">{allMonths ? `${months.length} meses disponíveis` : 'Mês em foco'}</p><h1 className="font-display text-2xl font-bold text-[#173d36]">{selectedMonth.label}</h1></div>
-          <span className="text-sm text-[#52635a]">Somente leitura</span>
+          <span className="text-sm text-[#52635a]">Extratos + empréstimos e devoluções, inclusive em dinheiro</span>
         </div>
 
         <SummaryGrid month={selectedMonth} monthCount={allMonths ? months.length : undefined} />
@@ -68,13 +78,11 @@ export default function App() {
 
 function SummaryGrid({ month, monthCount }: { month: Month; monthCount?: number }) {
   const cards = [
-    { label: 'Entradas operacionais', value: month.summary.incomeTotal, tone: 'mint', note: 'sem resgates' },
-    { label: 'Gasto real', value: month.summary.expenseTotal, tone: 'coral', note: 'sem aplicações' },
+    { label: 'Ganhos', value: month.summary.incomeTotal, tone: 'mint', note: 'inclui devoluções de empréstimos, inclusive em dinheiro; sem resgates' },
+    { label: 'Gastos', value: month.summary.expenseTotal, tone: 'coral', note: 'inclui empréstimos concedidos; sem aplicações' },
     { label: 'Guardado líquido', value: month.summary.savedNet, tone: 'lime', note: `${formatCurrency(month.summary.savedApplied)} aplicados` },
-    { label: 'Resultado operacional', value: month.summary.incomeTotal - month.summary.expenseTotal, tone: 'sand', note: 'entradas menos gastos' },
+    { label: 'Resultado do mês', value: (Math.round(month.summary.incomeTotal * 100) - Math.round(month.summary.expenseTotal * 100)) / 100, tone: 'sand', note: 'ganhos menos gastos' },
   ]
-  if (month.summary.loansLentTotal !== undefined) cards.push({ label: 'Principal emprestado (extrato)', value: month.summary.loansLentTotal, tone: 'sand', note: 'somente movimentos bancários classificados' })
-  if (month.summary.loanRepaymentsTotal !== undefined) cards.push({ label: 'Principal devolvido (extrato)', value: month.summary.loanRepaymentsTotal, tone: 'mint', note: 'sem dinheiro; devolução não é renda' })
   return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map((card) => <div key={card.label} className={`summary-card summary-${card.tone}`}><p className="text-sm font-medium text-[#52635a]">{card.label}</p><p className="summary-value mt-4 font-display text-2xl font-bold tracking-[-0.04em] text-[#173d36]">{formatCurrency(card.value)}</p><p className="mt-3 text-xs text-[#52635a]">{card.note}</p>{monthCount && <p className="mt-2 text-xs text-[#52635a]">Média mensal: {formatCurrency(card.value / monthCount)}</p>}</div>)}</div>
 }
 

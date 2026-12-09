@@ -15,6 +15,13 @@
       "when": 1796781866954,
       "tag": "0001_loans",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796833311901,
+      "tag": "0002_misty_fat_cobra",
+      "breakpoints": true
     }
   ]
 }

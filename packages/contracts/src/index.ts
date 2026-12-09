@@ -44,6 +44,7 @@ export const transactionSchema = z.object({
   categoryId: z.string().min(1),
   type: z.enum(['income', 'expense', 'saving', 'redemption']),
   amount: money,
+  loanMovementId: z.string().uuid().toLowerCase().optional(),
 })
 
 export const monthSchema = z
@@ -144,7 +145,11 @@ const loanFields = {
   sourceKey: sourceKey.nullable(),
 }
 export const personSchema = z.object({ id: uuid, name: z.string().min(1).refine((value) => value.trim().length > 0, 'Nome vazio') })
-export const createPersonSchema = personSchema.strict()
+export function normalizePersonName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ')
+}
+
+export const createPersonSchema = personSchema.extend({ name: personSchema.shape.name.transform(normalizePersonName) }).strict()
 export const createLoanSchema = z.object({
   ...loanFields,
   dueOn: loanDateSchema.optional(),

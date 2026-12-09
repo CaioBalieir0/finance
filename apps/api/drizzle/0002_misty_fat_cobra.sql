@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX IF NOT EXISTS "people_name_unique" ON "people" USING btree (lower(btrim(regexp_replace("name", '[[:space:]]+', ' ', 'g'))));

@@ -59,7 +59,7 @@ app.get('/api/openapi.json', openAPIRouteHandler(app, {
     info: {
       title: 'Minhas financas API',
       version: '1.0.0',
-      description: 'API local e pessoal, sem autenticacao. Documentos e resumos mensais em reais (BRL); ledger de emprestimos e pagamentos em centavos inteiros. O ledger nao altera os meses automaticamente.',
+      description: 'API local e pessoal, sem autenticacao. Documentos mensais importados em reais (BRL); ledger de emprestimos em centavos. O painel compoe gastos e ganhos mensais com o ledger, inclusive dinheiro, sem modificar os documentos. loanMovementId vincula um lancamento ja contabilizado ao emprestimo ou devolucao para evitar soma duplicada.',
     },
   },
   exclude: ['/api/docs', '/api/openapi.json'],

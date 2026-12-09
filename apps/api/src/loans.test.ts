@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Pool } from 'pg'
 import { createLoanService } from './loans'
 import { createLoanRouter } from './loans-router'
+import { createPersonSchema } from '@finance/contracts'
 
 const personId = '00000000-0000-4000-8000-000000000001'
 const id = '00000000-0000-4000-8000-000000000002'
@@ -24,6 +25,17 @@ function database(results: unknown[][]) {
 }
 
 describe('basic loan flows', () => {
+  it('normalizes whitespace in a person name', () => {
+    expect(createPersonSchema.parse({ id: personId, name: '  Ana   Maria\t ' }).name).toBe('Ana Maria')
+  })
+
+  it('reports a duplicate name without exposing internal identifiers', async () => {
+    const { service } = database([[], []])
+    await expect(service.createPerson({ id: personId, name: 'Ana' })).rejects.toMatchObject({
+      status: 409, message: 'Ja existe uma pessoa com esse nome.',
+    })
+  })
+
   it.each([
     ['/api/people', { id: personId, name: 'Ana' }, [[{ id: personId, name: 'Ana' }]], { person: { id: personId, name: 'Ana' } }],
     ['/api/loans', { id, personId, principalCents: 100, lentOn: '2026-01-01', purposeConfirmed: true }, [[loan], []], { loan: { ...loan, repayments: [], repaidCents: 0, remainingCents: 100 } }],
