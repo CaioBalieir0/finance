@@ -5,7 +5,9 @@ import { cors } from 'hono/cors'
 import { Scalar } from '@scalar/hono-api-reference'
 import { openAPIRouteHandler } from 'hono-openapi'
 import { desc, eq } from 'drizzle-orm'
-import { db } from './db'
+import { db, pool } from './db'
+import { createLoanService } from './loans'
+import { createLoanRouter } from './loans-router'
 import { months } from './schema'
 import { getMonthDocumentation, healthDocumentation, importMonthDocumentation, listMonthsDocumentation } from './openapi'
 
@@ -13,6 +15,7 @@ const app = new Hono()
 const corsOrigin = process.env.CORS_ORIGIN ?? 'http://localhost:5173'
 
 app.use('*', cors({ origin: corsOrigin }))
+app.route('/', createLoanRouter(createLoanService(pool)))
 
 app.get('/api/health', healthDocumentation, (context) => context.json({ status: 'ok' }))
 
@@ -56,7 +59,7 @@ app.get('/api/openapi.json', openAPIRouteHandler(app, {
     info: {
       title: 'Minhas financas API',
       version: '1.0.0',
-      description: 'API local e pessoal de documentos financeiros mensais. Sem autenticacao. Valores monetarios em reais (BRL).',
+      description: 'API local e pessoal, sem autenticacao. Documentos e resumos mensais em reais (BRL); ledger de emprestimos e pagamentos em centavos inteiros. O ledger nao altera os meses automaticamente.',
     },
   },
   exclude: ['/api/docs', '/api/openapi.json'],

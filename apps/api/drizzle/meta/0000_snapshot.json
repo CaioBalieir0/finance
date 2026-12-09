@@ -3,7 +3,24 @@
   "prevId": "",
   "version": "7",
   "dialect": "postgresql",
-  "tables": {},
+  "tables": {
+    "public.months": {
+      "name": "months",
+      "schema": "",
+      "columns": {
+        "id": { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
+        "label": { "name": "label", "type": "text", "primaryKey": false, "notNull": true },
+        "currency": { "name": "currency", "type": "text", "primaryKey": false, "notNull": true },
+        "summary": { "name": "summary", "type": "jsonb", "primaryKey": false, "notNull": true },
+        "categories": { "name": "categories", "type": "jsonb", "primaryKey": false, "notNull": true },
+        "income_sources": { "name": "income_sources", "type": "jsonb", "primaryKey": false, "notNull": true },
+        "transactions": { "name": "transactions", "type": "jsonb", "primaryKey": false, "notNull": true },
+        "created_at": { "name": "created_at", "type": "timestamp with time zone", "primaryKey": false, "notNull": true, "default": "now()" }
+      },
+      "indexes": {}, "foreignKeys": {}, "compositePrimaryKeys": {}, "uniqueConstraints": {},
+      "policies": {}, "checkConstraints": {}, "isRLSEnabled": false
+    }
+  },
   "enums": {},
   "schemas": {},
   "sequences": {},

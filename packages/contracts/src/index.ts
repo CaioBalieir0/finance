@@ -5,8 +5,9 @@ const nonNegativeMoney = money.nonnegative()
 
 function isValidDate(value: string): boolean {
   const [year, month, day] = value.split('-').map(Number)
-  const date = new Date(Date.UTC(year, month - 1, day))
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  return year > 0 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
 }
 
 function hasUniqueIds(items: Array<{ id: string }>): boolean {
@@ -21,6 +22,8 @@ export const summarySchema = z.object({
   savedNet: nonNegativeMoney,
   statementIncomeTotal: nonNegativeMoney,
   statementExpenseTotal: nonNegativeMoney,
+  loansLentTotal: nonNegativeMoney.optional(),
+  loanRepaymentsTotal: nonNegativeMoney.optional(),
 })
 
 export const categorySchema = z.object({
@@ -82,11 +85,11 @@ export const monthSchema = z
     if (Math.abs(month.summary.savedNet - (month.summary.savedApplied - month.summary.savedRedeemed)) > 0.01) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ['summary', 'savedNet'], message: 'Guardado líquido deve ser aplicações menos resgates' })
     }
-    if (Math.abs(month.summary.statementIncomeTotal - (month.summary.incomeTotal + month.summary.savedRedeemed)) > 0.01) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ['summary', 'statementIncomeTotal'], message: 'Entradas do extrato devem incluir o resgate' })
+    if (Math.abs(month.summary.statementIncomeTotal - (month.summary.incomeTotal + month.summary.savedRedeemed + (month.summary.loanRepaymentsTotal ?? 0))) > 0.01) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['summary', 'statementIncomeTotal'], message: 'Entradas do extrato devem incluir o resgate e o principal devolvido (loanRepaymentsTotal)' })
     }
-    if (Math.abs(month.summary.statementExpenseTotal - (month.summary.expenseTotal + month.summary.savedApplied)) > 0.01) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ['summary', 'statementExpenseTotal'], message: 'Saídas do extrato devem incluir aplicações' })
+    if (Math.abs(month.summary.statementExpenseTotal - (month.summary.expenseTotal + month.summary.savedApplied + (month.summary.loansLentTotal ?? 0))) > 0.01) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['summary', 'statementExpenseTotal'], message: 'Saídas do extrato devem incluir aplicações e o principal emprestado (loansLentTotal)' })
     }
 
     const knownIds = new Set([...month.categories, ...month.incomeSources].map((item) => item.id))
@@ -111,6 +114,65 @@ export type Category = z.infer<typeof categorySchema>
 export type IncomeSource = z.infer<typeof incomeSourceSchema>
 export type Transaction = z.infer<typeof transactionSchema>
 export type Month = z.infer<typeof monthSchema>
+
+export const LOAN_TIME_ZONE = 'America/Sao_Paulo'
+
+export function loanToday(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: LOAN_TIME_ZONE,
+    calendar: 'gregory',
+    numberingSystem: 'latn',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now)
+  const date = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+  return `${date.year}-${date.month}-${date.day}`
+}
+
+export const loanDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidDate, 'Data invalida')
+const uuid = z.string().uuid().toLowerCase()
+const cents = z.number().int().min(0).max(2147483647)
+const sourceKey = z.string().min(1).refine((value) => value.trim().length > 0, 'Fonte vazia')
+const loanFields = {
+  id: uuid,
+  personId: uuid,
+  principalCents: cents.positive(),
+  lentOn: loanDateSchema,
+  dueOn: loanDateSchema.nullable(),
+  description: z.string(),
+  sourceKey: sourceKey.nullable(),
+}
+export const personSchema = z.object({ id: uuid, name: z.string().min(1).refine((value) => value.trim().length > 0, 'Nome vazio') })
+export const createPersonSchema = personSchema.strict()
+export const createLoanSchema = z.object({
+  ...loanFields,
+  dueOn: loanDateSchema.optional(),
+  description: z.string().optional(),
+  sourceKey: sourceKey.optional(),
+  purposeConfirmed: z.literal(true),
+}).strict().refine((value) => !value.dueOn || value.dueOn >= value.lentOn, { path: ['dueOn'], message: 'Vencimento anterior ao emprestimo' })
+export const repaymentMethodSchema = z.enum(['pix', 'transfer', 'cash', 'other'])
+export const loanRepaymentSchema = z.object({
+  id: uuid, loanId: uuid, amountCents: cents.positive(), paidOn: loanDateSchema,
+  method: repaymentMethodSchema, note: z.string(), sourceKey: sourceKey.nullable(),
+})
+export const createRepaymentSchema = loanRepaymentSchema.omit({ loanId: true }).extend({
+  note: z.string().optional(), sourceKey: sourceKey.optional(), receivedConfirmed: z.literal(true),
+}).strict()
+export const confirmLoanSchema = z.object({ confirmedOn: loanDateSchema, repaidCents: cents }).strict()
+export const loanSchema = z.object({
+  ...loanFields, confirmedOn: loanDateSchema.nullable(), repayments: z.array(loanRepaymentSchema),
+  repaidCents: cents, remainingCents: cents,
+})
+export const loanLedgerSchema = z.object({ people: z.array(personSchema), loans: z.array(loanSchema) })
+export type Person = z.infer<typeof personSchema>
+export type Loan = z.infer<typeof loanSchema>
+export type LoanRepayment = z.infer<typeof loanRepaymentSchema>
+export type CreatePerson = z.infer<typeof createPersonSchema>
+export type CreateLoan = z.infer<typeof createLoanSchema>
+export type CreateRepayment = z.infer<typeof createRepaymentSchema>
+export type ConfirmLoan = z.infer<typeof confirmLoanSchema>
 
 export function visibleCategories(month: Month, includeUncategorized: boolean): Category[] {
   return month.categories.filter(

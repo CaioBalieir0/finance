@@ -99,7 +99,10 @@ export const importMonthDocumentation = describeRoute({
     'Cria ou substitui o documento completo pelo ID. Retorna 201 em ambos os casos.',
     'IDs de categorias e fontes devem ser unicos em suas respectivas listas.',
     'Categorias e fontes devem fechar com os totais de gastos e renda, com tolerancia de um centavo.',
-    'Guardado liquido deve ser aplicacoes menos resgates; totais do extrato incluem essas movimentacoes.',
+    'Valores mensais em reais (BRL), nao centavos. Guardado liquido deve ser aplicacoes menos resgates.',
+    'statementExpenseTotal = expenseTotal + savedApplied + (loansLentTotal ?? 0).',
+    'statementIncomeTotal = incomeTotal + savedRedeemed + (loanRepaymentsTotal ?? 0).',
+    'Principal emprestado e devolvido inclui somente movimentos bancarios do recorte; dinheiro em especie nao altera meses. O ledger nao modifica estes totais automaticamente.',
     'Lancamentos devem usar datas validas e referenciar uma categoria ou fonte existente.',
     'Entradas e resgates usam valores positivos; gastos e aplicacoes usam valores negativos.',
   ].join('\n\n'),
@@ -128,3 +131,27 @@ export const importMonthDocumentation = describeRoute({
     500: { ...serverError, description: 'Erro ao acessar os dados ou processar a requisicao, incluindo JSON malformado.' },
   },
 })
+
+export function loanDocumentation(operationId: string, summary: string, response: z.ZodTypeAny, input?: z.ZodTypeAny, hasId = false) {
+  const content = { 'application/json': { schema: resolver(response) } }
+  const error = { 'application/json': { schema: resolver(messageSchema) } }
+  return describeRoute({
+    operationId, tags: ['Emprestimos'], summary,
+    description: [
+      'Ledger independente dos meses. Valores principalCents, amountCents, repaidCents e remainingCents em centavos inteiros, maximo 2147483647. Datas reais YYYY-MM-DD.',
+      'IDs UUID estaveis fornecidos pelo cliente; sourceKey opcional nao vazio, unico por tipo de registro (global entre emprestimos para pagamentos).',
+      'Repeticao identica retorna 200; criacao ou nova confirmacao retorna 201; ID ou fonte com dados diferentes retorna 409. Defaults omitidos equivalem a description/note vazios e dueOn/sourceKey nulos.',
+      'purposeConfirmed e receivedConfirmed exigem true explicito. Pagamento anterior ao emprestimo retorna 400; sobrepagamento retorna 409. Novo pagamento limpa confirmedOn.',
+      'Confirmacao exige snapshot repaidCents atual (409 se divergente), data nao futura e nao anterior ao emprestimo ou a qualquer pagamento (400). Datas futuras usam hoje UTC como limite.',
+      'GET /api/loans retorna todas as pessoas e emprestimos, sem filtro mensal. GET /api/loans/{id} retorna { loan } para verificacao.',
+    ].join('\n\n'),
+    ...(hasId ? { parameters: [{ name: 'id', in: 'path' as const, required: true, schema: { type: 'string' as const, format: 'uuid' } }] } : {}),
+    ...(input ? { requestBody: { required: true, content: { 'application/json': { schema: resolver(input) } } } } : {}),
+    responses: {
+      200: { description: input ? 'Repeticao identica.' : 'Ledger ou emprestimo completo.', content },
+      ...(input ? { 201: { description: 'Registro criado ou nova confirmacao.', content }, 409: { description: 'Conflito de ID/fonte, saldo ou snapshot.', content: error } } : {}),
+      ...(input || hasId ? { 400: { description: 'JSON, identificador, dados ou data invalidos.', content: { 'application/json': { schema: resolver(z.union([messageSchema, validationErrorSchema])) } } }, 404: { description: 'Pessoa ou emprestimo nao encontrado.', content: error } } : {}),
+      500: serverError,
+    },
+  })
+}

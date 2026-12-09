@@ -1,6 +1,6 @@
 # Minhas finanças
 
-Painel pessoal e local para acompanhar gastos mensais como uma planilha: cada mês tem resumo financeiro, categorias, lançamentos e gráficos. O projeto não envia dados para terceiros e não tem login, banco externo ou integração bancária.
+Painel pessoal e local para acompanhar gastos mensais como uma planilha e controlar principal emprestado a pessoas: cada mês tem resumo financeiro, categorias, lançamentos e gráficos; os empréstimos têm histórico independente. O projeto não envia dados para terceiros e não tem login, banco externo ou integração bancária.
 
 ## Stack
 
@@ -28,7 +28,7 @@ Para rodar tudo em containers:
 docker compose up --build
 ```
 
-Nesse modo, o painel fica em `http://localhost:4173`.
+Nesse modo, use o endereço publicado em `docker-compose.yml`: na configuração atual, painel em `http://100.71.86.6:4173` e API em `http://100.71.86.6:3333`. O container da API executa as migrações antes de iniciar, incluindo `0001_loans.sql`; no desenvolvimento local, rode `pnpm db:migrate` antes de usar empréstimos. As migrações adicionam o ledger sem reimportar meses existentes. Preserve a configuração pessoal de rede do Compose; os endereços `localhost` deste README são do desenvolvimento fora dos containers.
 
 ## Documentação da API
 
@@ -37,9 +37,9 @@ Com a API em execução, acesse:
 - Scalar (documentação interativa): `http://localhost:3333/api/docs`.
 - Especificação OpenAPI em JSON: `http://localhost:3333/api/openapi.json`.
 
-A especificação é gerada automaticamente a partir dos contratos Zod compartilhados e dos metadados das rotas. Ela documenta health check, listagem e consulta de meses e importação, incluindo parâmetros, exemplos e respostas de erro. O Scalar permite testar as requisições diretamente contra a API local, sem proxy externo. A importação cria ou substitui os dados do mês informado.
+A especificação é gerada automaticamente a partir dos contratos Zod compartilhados e dos metadados das rotas. Ela documenta health check, listagem e consulta de meses, importação, pessoas, empréstimos, devoluções e conferências, incluindo parâmetros, schemas e respostas de erro. O Scalar permite testar as requisições diretamente contra a API configurada, sem proxy externo. A importação cria ou substitui os dados do mês informado. Em containers, use a base publicada no Compose também para `/api/docs` e `/api/openapi.json`.
 
-A interface Scalar carrega seus assets de uma CDN e precisa de acesso à internet para abrir. Isso não altera o funcionamento local do painel ou da API. A documentação e o JSON OpenAPI não exigem conexão com o PostgreSQL; consultas e importações exigem o banco. A API não tem autenticação e deve ser usada apenas no ambiente local e pessoal.
+A interface Scalar carrega seus assets de uma CDN e precisa de acesso à internet para abrir. Isso não altera o funcionamento local do painel ou da API. A documentação e o JSON OpenAPI não exigem conexão com o PostgreSQL; consultas de dados, importações e escritas no ledger exigem o banco. A API não tem autenticação e deve ser usada apenas em ambiente pessoal de confiança, sem exposição pública.
 
 ## Verificação e build
 
@@ -50,9 +50,11 @@ pnpm test
 pnpm build
 ```
 
-Os testes ficam somente em `apps/api`, como definido para esta versão. Eles cobrem formatação em reais, fechamento das categorias, ocultação de `sem-categoria`, as rotas de documentação, os schemas OpenAPI e a preservação dos erros de validação da importação. Os testes não exigem PostgreSQL.
+`pnpm test` executa apenas a suíte básica de `apps/api`: health check, rejeição de importação inválida, totais financeiros e fluxos principais de pessoas, empréstimos, devoluções e conferência de saldo. Mantém também proteção contra devolução duplicada e pagamento acima do saldo. O banco é simulado; a suíte não exige PostgreSQL nem verifica persistência ou concorrência reais.
 
-O GitHub Actions executa essas quatro verificações em pushes e pull requests, usando Node 22 e a versão do pnpm definida no `package.json`. O workflow também pode ser disparado manualmente pela aba Actions. O CI não precisa de PostgreSQL nem de secrets.
+O frontend não tem testes automatizados; suas verificações são lint, TypeScript e build de produção. Não há suítes adicionais de documentação, contratos, exportação ou integração com PostgreSQL.
+
+O GitHub Actions executa lint, TypeScript do frontend, testes da API e build de todos os pacotes em pushes e pull requests, usando Node 22 e a versão do pnpm definida no `package.json`. Os builds da API e dos contratos já verificam os tipos, evitando repetir essa etapa no CI. O workflow também pode ser disparado manualmente pela aba Actions. O CI não precisa de PostgreSQL nem de secrets.
 
 ## Dados e novo mês
 
@@ -75,13 +77,53 @@ JSON inválido ou inconsistente retorna `400` com a mensagem de validação, sem
 - Dinheiro guardado/aplicado não é gasto.
 - Resgate de dinheiro guardado não é renda operacional nova.
 - Entradas, gastos e movimentações de reserva aparecem separados.
-- O controle “Incluir sem categoria” muda apenas o total exibido, não o total oficial armazenado.
+- A seleção de categoria filtra apenas os lançamentos, sem alterar os totais oficiais armazenados.
+
+## Empréstimos
+
+Acesse `/emprestimos`, mesmo sem meses importados. A tela cadastra pessoas e empréstimos, registra devoluções parciais por Pix, transferência, dinheiro ou outro meio, e mostra histórico e saldo por pessoa entre meses. Os formulários exigem confirmação explícita da finalidade e do recebimento. Antes de conferir saldo em aberto, verifique pagamentos fora do extrato, inclusive dinheiro; ausência de crédito não prova falta de pagamento. Datas desconhecidas exigem esclarecimento, não uma data inventada para salvar.
+
+O ledger persiste em `people`, `loans` e `loan_repayments`, separado do JSONB mensal. Ele trata somente de principal concedido a terceiros, não de crédito tomado pelo usuário, juros automáticos ou perdão/ajuste de dívida. Não há sincronização automática em nenhuma direção entre ledger e meses.
+
+| Método e rota | Payload ou resposta |
+|---|---|
+| `GET /api/loans` | `{ people, loans }`, histórico completo |
+| `GET /api/loans/:id` | `{ loan }`, incluindo devoluções, `repaidCents`, `remainingCents` e `confirmedOn` |
+| `POST /api/people` | `{ id, name }`; retorna `{ person }` |
+| `POST /api/loans` | `{ id, personId, principalCents, lentOn, purposeConfirmed: true }`; opcionais `dueOn`, `description`, `sourceKey`; retorna `{ loan }` |
+| `POST /api/loans/:id/repayments` | `{ id, amountCents, paidOn, method, receivedConfirmed: true }`; opcionais `note`, `sourceKey`; retorna `{ loan }` |
+| `POST /api/loans/:id/confirmation` | `{ confirmedOn, repaidCents }`; retorna `{ loan }` |
+
+IDs são UUIDs estáveis do cliente; escritas usam JSON estrito. Campos `*Cents` são centavos inteiros até `2147483647`, com principal/devolução positivos e saldos/snapshot não negativos. Datas reais usam `YYYY-MM-DD`; vencimento e pagamento não podem anteceder o empréstimo. `method` aceita `pix`, `transfer`, `cash`, `other`; as duas confirmações booleanas exigem o literal `true`.
+
+Criação ou nova conferência retorna `201`; replay idêntico retorna `200`. Mesmo UUID com dados diferentes, ou `sourceKey` já usado com outro UUID, retorna `409`, sem merge. `sourceKey` é opcional, não vazio e único por tipo de registro (devoluções têm unicidade entre todos os empréstimos). Quando conhecida, compartilhe a proveniência banco/conta/ID original com a memória de reconciliação mensal, sem adivinhar identificadores. Omissão de `description`/`note` equivale a texto vazio; `dueOn`/`sourceKey` omitidos retornam `null`. Após resposta incerta, consulte o remoto antes de retry intencional e preserve UUID/payload; não gere outro ID para contornar conflito.
+
+A conferência exige exatamente o snapshot `repaidCents` revisado pelo usuário (`409` se mudou) e data que cubra empréstimo e todos os pagamentos, sem ser futura. Tela e API usam `America/Sao_Paulo` (horário de Brasília) como calendário de referência. Um novo pagamento limpa `confirmedOn`; conferência não presume ausência de pagamentos após essa data. Sobrepagamento retorna `409`, dados/datas inválidos `400`, pessoa ou empréstimo inexistente `404`.
+
+No resumo mensal, `loansLentTotal` e `loanRepaymentsTotal` são opcionais e usam **reais BRL**, como os demais totais do mês, não centavos. Incluem somente principal bancário do recorte:
+
+```text
+statementIncomeTotal = incomeTotal + savedRedeemed + (loanRepaymentsTotal ?? 0)
+statementExpenseTotal = expenseTotal + savedApplied + (loansLentTotal ?? 0)
+```
+
+Ausência dos opcionais vale zero e preserva JSONs antigos. Dinheiro em espécie reduz a dívida no ledger, mas nunca cria fluxo bancário mensal. `transactions` ainda aceita somente `income`, `expense`, `saving`, `redemption`: não force principal nesses tipos, categorias ou fontes de renda. Seu detalhamento permanece no ledger e na reconciliação de origem, separadamente autorizados e conferidos.
+
+## Consulta na interface
+
+- As visões mensais fazem apenas GET. Busca, período inclusivo, tipo, categoria e ordenação são estados locais, sem escrita. A tela `/emprestimos` também faz POST nas rotas do ledger descritas acima.
+- “Todos os meses” soma os resumos e categorias recebidos. As médias usam a quantidade de meses disponíveis, inclusive meses sem lançamentos detalhados.
+- Todos os lançamentos recebidos aparecem sem paginação, com contagem e total filtrado com sinal. Esse total pode diferir dos resumos oficiais quando o detalhamento é uma amostra.
+- Clique na tabela de categorias ou nas barras para filtrar os detalhes. “Sem categoria” mostra quantidade e total dos lançamentos recebidos nessa categoria.
+- Trocar o mês limpa os filtros; limpar a categoria preserva os demais filtros. A evolução compara todos os meses disponíveis, independentemente do filtro dos detalhes.
+- Tabelas, abas e gráficos usam rolagem controlada em telas pequenas. Os eixos monetários são abreviados; tooltips e a tabela de evolução preservam valores completos. Não há gráfico de pizza/rosca.
+- As tabelas de lançamentos, categorias e comparativo mensal têm ícones para baixar Excel (.xlsx), PDF e CSV. A exportação ocorre no navegador, sem envio a terceiros, e usa as mesmas linhas e a mesma ordem da tabela, respeitando os filtros aplicáveis. Excel preserva valores numéricos; CSV usa UTF-8, ponto e vírgula e vírgula decimal. Tabelas vazias ficam com os downloads desabilitados.
 
 ## Decisões técnicas
 
 - Escolhi Hono com `@hono/node-server` por ser um backend TypeScript pequeno e adequado para uma API local.
-- Mantive o documento mensal completo em uma coluna JSONB do PostgreSQL. Para este painel pessoal isso simplifica importação e preserva exatamente os totais oficiais, sem criar tabelas relacionais que não são necessárias agora.
-- Usei MUI para componentes e MUI X Charts para os três gráficos solicitados; Tailwind fica responsável pelo layout e pela linguagem visual.
-- TanStack Query cuida do estado remoto, TanStack Router das duas visões do painel e TanStack Table da tabela de lançamentos.
+- Mantive o documento mensal completo em uma coluna JSONB do PostgreSQL. Para este painel pessoal isso simplifica importação e preserva exatamente os totais oficiais. O ledger de empréstimos usa três tabelas relacionais independentes para pessoas, principal e devoluções.
+- Usei MUI para componentes e MUI X Charts para barras e evolução; Tailwind fica responsável pelo layout e pela linguagem visual.
+- TanStack Query cuida do estado remoto, TanStack Router das visões de resumo, gráficos e empréstimos e TanStack Table da tabela de lançamentos.
 - Não usei autenticação porque o escopo é somente local e pessoal.
 - O Compose separa frontend, API e PostgreSQL. O frontend de produção é servido por Nginx.

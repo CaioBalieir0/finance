@@ -36,8 +36,9 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Typecheck
-        run: pnpm typecheck
+      # API and contracts builds already run TypeScript; Vite does not.
+      - name: Typecheck frontend
+        run: pnpm --filter @finance/web typecheck
 
       - name: Test
         run: pnpm test

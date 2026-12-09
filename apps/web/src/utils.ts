@@ -7,7 +7,7 @@ export function formatCurrency(value: number): string {
 }
 
 export function formatDate(date: string): string {
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: '2-digit' }).format(
     new Date(`${date}T12:00:00`),
   )
 }
@@ -22,5 +22,5 @@ export function transactionTypeLabel(type: Transaction['type']): string {
 }
 
 export function categoryLabel(month: Month, categoryId: string): string {
-  return month.categories.find((category) => category.id === categoryId)?.label ?? 'Nova categoria'
+  return [...month.categories, ...month.incomeSources].find((category) => category.id === categoryId)?.label ?? (categoryId === 'sem-categoria' ? 'Sem categoria' : categoryId)
 }

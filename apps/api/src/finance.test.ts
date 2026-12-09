@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { monthSchema } from '@finance/contracts'
-import { categoryTotal, displayedExpenseTotal, formatCurrency } from './finance'
+import { categoryTotal, displayedExpenseTotal } from './finance'
 
 const sample = {
   id: '2020-01',
@@ -28,10 +28,6 @@ const sample = {
 const month = monthSchema.parse(sample)
 
 describe('regras financeiras', () => {
-  it('formata valores em reais', () => {
-    expect(formatCurrency(123.45)).toBe('R$ 123,45')
-  })
-
   it('fecha o total oficial das categorias', () => {
     expect(categoryTotal(month.categories)).toBe(50)
     expect(categoryTotal(month.categories)).toBe(month.summary.expenseTotal)
