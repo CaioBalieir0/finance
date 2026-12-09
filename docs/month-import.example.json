@@ -1,0 +1,69 @@
+{
+  "id": "2026-09",
+  "label": "Setembro de 2026",
+  "currency": "BRL",
+  "summary": {
+    "incomeTotal": 100,
+    "expenseTotal": 50,
+    "savedApplied": 20,
+    "savedRedeemed": 5,
+    "savedNet": 15,
+    "statementIncomeTotal": 105,
+    "statementExpenseTotal": 70
+  },
+  "categories": [
+    { "id": "compras", "label": "Compras", "total": 50 },
+    { "id": "reserva", "label": "Reserva", "total": 0 }
+  ],
+  "incomeSources": [
+    { "id": "salario", "label": "Salario", "total": 100 }
+  ],
+  "transactions": [
+    {
+      "date": "2026-09-01",
+      "description": "Salario",
+      "categoryId": "salario",
+      "type": "income",
+      "amount": 100,
+      "bankId": "banco-exemplo",
+      "bankLabel": "Banco Exemplo"
+    },
+    {
+      "date": "2026-09-02",
+      "description": "Compra",
+      "categoryId": "compras",
+      "type": "expense",
+      "amount": -50,
+      "bankId": "banco-exemplo",
+      "bankLabel": "Banco Exemplo"
+    },
+    {
+      "date": "2026-09-03",
+      "description": "Aplicacao",
+      "categoryId": "reserva",
+      "type": "saving",
+      "amount": -20,
+      "bankId": "banco-exemplo",
+      "bankLabel": "Banco Exemplo"
+    },
+    {
+      "date": "2026-09-04",
+      "description": "Resgate",
+      "categoryId": "reserva",
+      "type": "redemption",
+      "amount": 5,
+      "bankId": "banco-exemplo",
+      "bankLabel": "Banco Exemplo"
+    }
+  ],
+  "importMetadata": {
+    "detailCoverage": "complete",
+    "sources": [
+      { "fileName": "extrato-2026-09.csv", "bankId": "banco-exemplo", "bankLabel": "Banco Exemplo" },
+      { "fileName": "outro-extrato-2026-09.csv", "bankId": "outro-banco", "bankLabel": "Outro Banco" }
+    ],
+    "ignoredTransfers": [
+      { "date": "2026-09-05", "description": "Entre contas proprias", "amount": 10, "fromBankId": "banco-exemplo", "toBankId": "outro-banco" }
+    ]
+  }
+}

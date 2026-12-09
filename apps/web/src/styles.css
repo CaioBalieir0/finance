@@ -29,10 +29,13 @@ button, input, select { font: inherit; }
 .transactions-table th:nth-child(1) { width: 115px; }
 .transactions-table th:nth-child(2) { width: 32%; }
 .transactions-table th:nth-child(3) { width: 20%; }
-.transactions-table th:nth-child(4) { width: 125px; }
-.transactions-table th:nth-child(5) { width: 185px; }
+.transactions-table th:nth-child(4) { width: 150px; }
+.transactions-table th:nth-child(5) { width: 125px; }
+.transactions-table th:nth-child(6) { width: 185px; }
 .transaction-description { display: block; min-width: 240px; max-width: 400px; overflow-wrap: anywhere; line-height: 1.6; }
 .transactions-table td:last-child { white-space: nowrap; }
+.audit-table th, .audit-table td { padding: .75rem; border-bottom: 1px solid #e8eee7; }
+.audit-table td { font-variant-numeric: tabular-nums; }
 .category-badge { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .category-button, .sort-button { min-height: 44px; padding: .5rem; border: 1px solid transparent; border-radius: .5rem; background: transparent; cursor: pointer; text-align: left; color: #173d36; overflow-wrap: anywhere; }
 .category-button:hover, .sort-button:hover { background: #edf4e9; }

@@ -1,11 +1,12 @@
 import { zValidator } from '@hono/zod-validator'
-import { monthSchema } from '@finance/contracts'
+import { monthImportSchema } from '@finance/contracts'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { Scalar } from '@scalar/hono-api-reference'
 import { openAPIRouteHandler } from 'hono-openapi'
 import { desc, eq } from 'drizzle-orm'
 import { db, pool } from './db'
+import { auditedMonth } from './finance'
 import { createLoanService } from './loans'
 import { createLoanRouter } from './loans-router'
 import { months } from './schema'
@@ -21,7 +22,7 @@ app.get('/api/health', healthDocumentation, (context) => context.json({ status: 
 
 app.get('/api/months', listMonthsDocumentation, async (context) => {
   const rows = await db.select().from(months).orderBy(desc(months.id))
-  const data = rows.map((month) => monthSchema.parse(month))
+  const data = rows.map(auditedMonth)
   return context.json({ months: data })
 })
 
@@ -31,11 +32,11 @@ app.get('/api/months/:id', getMonthDocumentation, async (context) => {
     return context.json({ message: 'Mês não encontrado.' }, 404)
   }
 
-  return context.json(monthSchema.parse(row))
+  return context.json(auditedMonth(row))
 })
 
-app.post('/api/months/import', importMonthDocumentation, zValidator('json', monthSchema), async (context) => {
-  const month = context.req.valid('json')
+app.post('/api/months/import', importMonthDocumentation, zValidator('json', monthImportSchema), async (context) => {
+  const { audit, ...month } = auditedMonth(context.req.valid('json'))
   await db
     .insert(months)
     .values(month)
@@ -48,10 +49,11 @@ app.post('/api/months/import', importMonthDocumentation, zValidator('json', mont
         categories: month.categories,
         incomeSources: month.incomeSources,
         transactions: month.transactions,
+        importMetadata: month.importMetadata,
       },
     })
 
-  return context.json({ month, imported: true }, 201)
+  return context.json({ month: { ...month, audit }, imported: true }, 201)
 })
 
 app.get('/api/openapi.json', openAPIRouteHandler(app, {

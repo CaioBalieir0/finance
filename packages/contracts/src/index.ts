@@ -38,6 +38,38 @@ export const incomeSourceSchema = z.object({
   total: nonNegativeMoney,
 })
 
+const bankIdSchema = z.string().min(1).max(120).refine((value) => value.trim().length > 0, 'Banco não pode ser vazio')
+const bankLabelSchema = z.string().min(1).max(200).refine((value) => value.trim().length > 0, 'Nome do banco não pode ser vazio')
+const validDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data deve usar o formato YYYY-MM-DD').refine(isValidDate, 'Data inválida')
+
+export const importMetadataSchema = z.object({
+  detailCoverage: z.enum(['complete', 'partial']).optional(),
+  sources: z.array(z.object({
+    fileName: z.string().min(1).max(500).optional(),
+    bankId: bankIdSchema.optional(),
+    bankLabel: bankLabelSchema.optional(),
+  }).refine((source) => (source.bankId == null) === (source.bankLabel == null), {
+    path: ['bankLabel'], message: 'Banco exige ID e nome juntos, ou ambos desconhecidos',
+  })).max(1000).optional(),
+  ignoredTransfers: z.array(z.object({
+    date: validDateSchema.optional(),
+    description: z.string().max(2000).optional(),
+    amount: nonNegativeMoney,
+    fromBankId: bankIdSchema.optional(),
+    toBankId: bankIdSchema.optional(),
+  })).max(10000).optional(),
+})
+
+export const monthAuditSchema = z.object({
+  version: z.literal(1),
+  status: z.enum(['ok', 'warnings', 'divergences']),
+  checks: z.array(z.object({ id: z.string(), label: z.string(), expected: money, actual: money, difference: money })),
+  uncategorized: z.object({ count: z.number().int().nonnegative(), total: nonNegativeMoney, signedTotal: money }),
+  duplicates: z.array(z.object({ indexes: z.array(z.number().int().nonnegative()) })),
+  transactionTotals: z.object({ income: nonNegativeMoney, expense: nonNegativeMoney, saving: nonNegativeMoney, redemption: nonNegativeMoney }),
+  warnings: z.array(z.string()),
+})
+
 export const transactionSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data deve usar o formato YYYY-MM-DD').refine(isValidDate, 'Data inválida'),
   description: z.string().min(1),
@@ -45,9 +77,13 @@ export const transactionSchema = z.object({
   type: z.enum(['income', 'expense', 'saving', 'redemption']),
   amount: money,
   loanMovementId: z.string().uuid().toLowerCase().optional(),
+  bankId: bankIdSchema.nullable().optional(),
+  bankLabel: bankLabelSchema.nullable().optional(),
+}).refine((transaction) => (transaction.bankId == null) === (transaction.bankLabel == null), {
+  path: ['bankLabel'], message: 'Banco exige ID e nome juntos, ou ambos desconhecidos',
 })
 
-export const monthSchema = z
+const monthFieldsSchema = z
   .object({
     id: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'ID deve usar o formato YYYY-MM'),
     label: z.string().min(1),
@@ -56,8 +92,22 @@ export const monthSchema = z
     categories: z.array(categorySchema),
     incomeSources: z.array(incomeSourceSchema),
     transactions: z.array(transactionSchema),
+    importMetadata: importMetadataSchema.nullable().optional(),
   })
-  .superRefine((month, context) => {
+
+function validateMonth(month: z.infer<typeof monthFieldsSchema>, context: z.RefinementCtx) {
+    const bankLabels = new Map<string, string>()
+    const banks = [
+      ...month.transactions.map((transaction, index) => ({ ...transaction, path: ['transactions', index, 'bankLabel'] })),
+      ...(month.importMetadata?.sources ?? []).map((source, index) => ({ ...source, path: ['importMetadata', 'sources', index, 'bankLabel'] })),
+    ]
+    for (const bank of banks) {
+      if (bank.bankId == null || bank.bankLabel == null) continue
+      if (bankLabels.has(bank.bankId) && bankLabels.get(bank.bankId) !== bank.bankLabel) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: bank.path, message: 'O mesmo banco deve usar o mesmo nome em todo o mês' })
+      }
+      bankLabels.set(bank.bankId, bank.bankLabel)
+    }
     if (!hasUniqueIds(month.categories)) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ['categories'], message: 'Categorias não podem ter IDs duplicados' })
     }
@@ -103,7 +153,11 @@ export const monthSchema = z
         context.addIssue({ code: z.ZodIssueCode.custom, path: ['transactions', index, 'amount'], message: `Valor de ${transaction.type} deve usar o sinal correto` })
       }
     }
-  })
+}
+
+// Import input deliberately excludes audit: client-provided audit is stripped, not trusted.
+export const monthImportSchema = monthFieldsSchema.superRefine(validateMonth)
+export const monthSchema = monthFieldsSchema.extend({ audit: monthAuditSchema.optional() }).superRefine(validateMonth)
 
 export const monthImportResponseSchema = z.object({
   month: monthSchema,
@@ -115,6 +169,8 @@ export type Category = z.infer<typeof categorySchema>
 export type IncomeSource = z.infer<typeof incomeSourceSchema>
 export type Transaction = z.infer<typeof transactionSchema>
 export type Month = z.infer<typeof monthSchema>
+export type ImportMetadata = z.infer<typeof importMetadataSchema>
+export type MonthAudit = z.infer<typeof monthAuditSchema>
 
 export const LOAN_TIME_ZONE = 'America/Sao_Paulo'
 

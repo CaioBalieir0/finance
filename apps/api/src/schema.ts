@@ -1,6 +1,6 @@
 import { check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
-import type { Category, IncomeSource, Summary, Transaction } from '@finance/contracts'
+import type { Category, ImportMetadata, IncomeSource, Summary, Transaction } from '@finance/contracts'
 
 export const months = pgTable('months', {
   id: text('id').primaryKey(),
@@ -10,6 +10,7 @@ export const months = pgTable('months', {
   categories: jsonb('categories').$type<Category[]>().notNull(),
   incomeSources: jsonb('income_sources').$type<IncomeSource[]>().notNull(),
   transactions: jsonb('transactions').$type<Transaction[]>().notNull(),
+  importMetadata: jsonb('import_metadata').$type<ImportMetadata>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 })
 

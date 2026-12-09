@@ -1,4 +1,5 @@
-import { monthImportResponseSchema, monthSchema, type Month } from '@finance/contracts'
+import { monthImportResponseSchema, monthImportSchema, monthSchema, type Month } from '@finance/contracts'
+import { auditedMonth } from './finance'
 import { describeRoute, resolver } from 'hono-openapi'
 import { z } from 'zod'
 
@@ -35,10 +36,17 @@ const monthExample: Month = {
   categories: [{ id: 'alimentacao', label: 'Alimentacao', total: 200 }],
   incomeSources: [{ id: 'salario', label: 'Salario', total: 1000 }],
   transactions: [
-    { date: '2026-01-05', description: 'Salario', categoryId: 'salario', type: 'income', amount: 1000 },
-    { date: '2026-01-10', description: 'Mercado', categoryId: 'alimentacao', type: 'expense', amount: -200 },
+    { date: '2026-01-05', description: 'Salario', categoryId: 'salario', type: 'income', amount: 1000, bankId: 'banco-exemplo', bankLabel: 'Banco exemplo' },
+    { date: '2026-01-10', description: 'Mercado', categoryId: 'alimentacao', type: 'expense', amount: -200, bankId: 'banco-exemplo', bankLabel: 'Banco exemplo' },
+    { date: '2026-01-11', description: 'Aplicacao', categoryId: 'alimentacao', type: 'saving', amount: -100, bankId: 'banco-exemplo', bankLabel: 'Banco exemplo' },
   ],
+  importMetadata: {
+    detailCoverage: 'complete',
+    sources: [{ fileName: 'extrato.csv', bankId: 'banco-exemplo', bankLabel: 'Banco exemplo' }],
+    ignoredTransfers: [{ date: '2026-01-12', description: 'Transferencia entre contas proprias', amount: 50, fromBankId: 'banco-exemplo', toBankId: 'outro-banco' }],
+  },
 }
+const monthOutputExample = auditedMonth(monthExample)
 
 export const healthDocumentation = describeRoute({
   operationId: 'getHealth',
@@ -56,7 +64,7 @@ export const listMonthsDocumentation = describeRoute({
   operationId: 'listMonths',
   tags: ['Meses'],
   summary: 'Listar meses',
-  description: 'Retorna os documentos mensais completos em ordem decrescente de ID.',
+  description: 'Retorna os documentos mensais completos em ordem decrescente de ID, com auditoria recalculada e bancos desconhecidos nulos, inclusive para dados legados.',
   responses: {
     200: {
       description: 'Meses cadastrados; a lista pode estar vazia.',
@@ -81,7 +89,7 @@ export const getMonthDocumentation = describeRoute({
   responses: {
     200: {
       description: 'Documento mensal completo.',
-      content: { 'application/json': { schema: resolver(monthSchema), example: monthExample } },
+      content: { 'application/json': { schema: resolver(monthSchema), example: monthOutputExample } },
     },
     404: {
       description: 'Mes nao encontrado.',
@@ -105,10 +113,15 @@ export const importMonthDocumentation = describeRoute({
     'Principal emprestado e devolvido inclui somente movimentos bancarios do recorte; dinheiro em especie nao altera meses. O ledger nao modifica estes totais automaticamente.',
     'Lancamentos devem usar datas validas e referenciar uma categoria ou fonte existente.',
     'Entradas e resgates usam valores positivos; gastos e aplicacoes usam valores negativos.',
+    'bankId e bankLabel sao opcionais e nulos quando desconhecidos; quando conhecidos exigem strings nao vazias em par. O mesmo ID deve manter o mesmo nome no mes, inclusive nas fontes de importacao. IDs nao possuem prefixos ou palavras reservadas.',
+    'importMetadata opcional e anulavel: detailCoverage complete/partial, sources e ignoredTransfers documentam a origem e transferencias excluidas. A substituicao troca todos os metadados; null ou omissao limpa os anteriores. Valores das transferencias sao magnitudes nao negativas em reais e nao alteram os totais.',
+    'audit enviado pelo cliente e ignorado, nunca persistido. GET e POST recalculam audit version 1: checks em reais com diferenca actual - expected calculada em centavos, totais positivos por tipo, sem categoria absoluto e assinado, duplicatas por indices base zero sem excluir lancamentos e avisos em portugues. Divergencias prevalecem sobre avisos.',
+    'loanMovementId e preservado junto com banco e metadados. A auditoria concilia apenas o documento importado: movimentos vinculados continuam incluidos nos totais de seu tipo e categoria; o ledger nao e somado ou consultado pela auditoria.',
+    'Detalhamento parcial continua aceito mesmo divergindo do resumo; a auditoria sinaliza a diferenca e limitacoes de cobertura. Aplicacoes e resgates nao sao gastos operacionais. Bancos legados nunca sao inferidos.',
   ].join('\n\n'),
   requestBody: {
     required: true,
-    content: { 'application/json': { schema: resolver(monthSchema), example: monthExample } },
+    content: { 'application/json': { schema: resolver(monthImportSchema), example: monthExample } },
   },
   responses: {
     201: {
@@ -116,7 +129,7 @@ export const importMonthDocumentation = describeRoute({
       content: {
         'application/json': {
           schema: resolver(monthImportResponseSchema),
-          example: { month: monthExample, imported: true },
+          example: { month: monthOutputExample, imported: true },
         },
       },
     },

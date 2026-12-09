@@ -2,8 +2,21 @@ import type { Month, Summary, Transaction } from '@finance/contracts'
 import { categoryLabel } from './utils'
 
 export type TransactionRow = Transaction & { rowId: string; categoryLabel: string }
-export type Filters = { search: string; category: string; type: string; start: string; end: string }
-export const emptyFilters: Filters = { search: '', category: 'all', type: 'all', start: '', end: '' }
+export type Filters = { search: string; category: string; bank: string; type: string; start: string; end: string }
+export const emptyFilters: Filters = { search: '', category: 'all', bank: 'all', type: 'all', start: '', end: '' }
+
+export function bankValue(transaction: Transaction): string {
+  return transaction.bankId == null ? 'missing' : `bank:${transaction.bankId}`
+}
+
+export function bankLabel(transaction: Transaction): string {
+  return transaction.bankId == null ? 'Não informado' : transaction.bankLabel || transaction.bankId
+}
+
+export function bankOptions(rows: TransactionRow[]): { value: string; label: string }[] {
+  const banks = new Map(rows.filter((row) => row.bankId != null).map((row) => [bankValue(row), bankLabel(row)]))
+  return [{ value: 'all', label: 'Todos os bancos' }, ...[...banks].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'pt-BR')), ...(rows.some((row) => row.bankId == null) ? [{ value: 'missing', label: 'Não informado' }] : [])]
+}
 
 export function transactionRows(months: Month[]): TransactionRow[] {
   return months.flatMap((month) => month.transactions.map((transaction, index) => ({
@@ -17,6 +30,7 @@ export function filterTransactions(rows: TransactionRow[], filters: Filters): Tr
   return rows.filter((row) =>
     normalize(`${row.description} ${row.categoryLabel}`).includes(query)
     && (filters.category === 'all' || row.categoryId === filters.category)
+    && (filters.bank === 'all' || bankValue(row) === filters.bank)
     && (filters.type === 'all' || row.type === filters.type)
     && (!filters.start || row.date >= filters.start)
     && (!filters.end || row.date <= filters.end),

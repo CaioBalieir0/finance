@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { Alert, Button, CircularProgress } from '@mui/material'
-import { Database, RefreshCw } from 'lucide-react'
+import { Database, Download, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { fetchMonths } from './api'
 import { fetchLoans } from './loans-api'
@@ -9,6 +9,9 @@ import { composeLoanMonths } from './loan-months'
 import { ChartsView } from './components/ChartsView'
 import { CategoryTable } from './components/CategoryTable'
 import { TransactionsSection } from './components/TransactionsSection'
+import { MonthAudit } from './components/MonthAudit'
+import { createMonthExport } from './month-export'
+import { downloadFile } from './download-file'
 import { aggregateMonths } from './view-model'
 import { formatCurrency } from './utils'
 import type { Month } from '@finance/contracts'
@@ -19,6 +22,7 @@ export default function App() {
   const loansQuery = useQuery({ queryKey: ['loans'], queryFn: fetchLoans })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [categoryFilter, setCategoryFilter] = useState('all')
+  const [exportError, setExportError] = useState(false)
 
   const refresh = () => Promise.all([monthsQuery.refetch(), loansQuery.refetch()])
   if (monthsQuery.isPending || loansQuery.isPending) return <LoadingState />
@@ -39,16 +43,25 @@ export default function App() {
 
   const isChartsPage = location.pathname === '/graficos'
   const scopedMonths = allMonths ? months : [selectedMonth]
+  const originalMonths = monthsQuery.data.filter((month) => allMonths || month.id === selectedMonth.id)
+  const exportMonths = () => {
+    setExportError(false)
+    try { downloadFile(createMonthExport(originalMonths, allMonths)) } catch { setExportError(true) }
+  }
   const uncategorized = selectedMonth.transactions.filter((transaction) => transaction.categoryId === 'sem-categoria')
   const selectCategory = (id: string) => setCategoryFilter(id === categoryFilter ? 'all' : id)
 
   return (
     <div className="min-h-screen bg-[#f3f5f0] text-[#17221f]">
       <header className="border-b border-[#d9e0d8] bg-[#f8faf6]">
-        <nav aria-label="Meses cadastrados" className="mx-auto flex max-w-[1480px] gap-1 overflow-x-auto px-5 py-3 lg:px-10">
+        <div className="mx-auto flex max-w-[1480px] flex-wrap items-center gap-3 px-5 py-3 lg:px-10">
+        <nav aria-label="Meses cadastrados" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
           <button type="button" aria-pressed={allMonths} onClick={() => selectMonth('all')} className={`month-tab ${allMonths ? 'month-tab-active' : ''}`}>Todos os meses</button>
           {months.map((month) => <button type="button" key={month.id} aria-pressed={selectedMonth.id === month.id} onClick={() => selectMonth(month.id)} className={`month-tab ${selectedMonth.id === month.id ? 'month-tab-active' : ''}`}>{month.label}</button>)}
         </nav>
+        <div className="flex flex-col items-end gap-1"><Button variant="outlined" startIcon={<Download size={16} />} onClick={exportMonths} disabled={originalMonths.length === 0}>Baixar JSON</Button><span className="text-xs text-[#52635a]">Extratos originais, sem filtros da tabela</span></div>
+        {exportError && <Alert severity="error" className="w-full">Não foi possível gerar o arquivo. Tente novamente.</Alert>}
+        </div>
       </header>
 
       <main className="mx-auto max-w-[1480px] px-5 pb-16 pt-8 lg:px-10">
@@ -58,6 +71,7 @@ export default function App() {
         </div>
 
         <SummaryGrid month={selectedMonth} monthCount={allMonths ? months.length : undefined} />
+        {originalMonths.map((month) => <MonthAudit key={month.id} month={month} />)}
         <div className="my-5 flex flex-wrap items-center gap-3 rounded-2xl border border-[#dce4da] bg-white p-4 text-sm">
           <Button variant={categoryFilter === 'sem-categoria' ? 'contained' : 'outlined'} aria-pressed={categoryFilter === 'sem-categoria'} onClick={() => selectCategory('sem-categoria')}>Sem categoria</Button>
           <span>{uncategorized.length} lançamentos recebidos · total com sinal: <strong>{formatCurrency(uncategorized.reduce((sum, transaction) => sum + transaction.amount, 0))}</strong></span>
@@ -83,6 +97,8 @@ function SummaryGrid({ month, monthCount }: { month: Month; monthCount?: number 
     { label: 'Guardado líquido', value: month.summary.savedNet, tone: 'lime', note: `${formatCurrency(month.summary.savedApplied)} aplicados` },
     { label: 'Resultado do mês', value: (Math.round(month.summary.incomeTotal * 100) - Math.round(month.summary.expenseTotal * 100)) / 100, tone: 'sand', note: 'ganhos menos gastos' },
   ]
+  if (month.summary.loansLentTotal !== undefined) cards.push({ label: 'Principal emprestado (extrato)', value: month.summary.loansLentTotal, tone: 'sand', note: 'somente movimentos bancários classificados' })
+  if (month.summary.loanRepaymentsTotal !== undefined) cards.push({ label: 'Principal devolvido (extrato)', value: month.summary.loanRepaymentsTotal, tone: 'mint', note: 'somente movimentos bancários classificados; sem dinheiro' })
   return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map((card) => <div key={card.label} className={`summary-card summary-${card.tone}`}><p className="text-sm font-medium text-[#52635a]">{card.label}</p><p className="summary-value mt-4 font-display text-2xl font-bold tracking-[-0.04em] text-[#173d36]">{formatCurrency(card.value)}</p><p className="mt-3 text-xs text-[#52635a]">{card.note}</p>{monthCount && <p className="mt-2 text-xs text-[#52635a]">Média mensal: {formatCurrency(card.value / monthCount)}</p>}</div>)}</div>
 }
 

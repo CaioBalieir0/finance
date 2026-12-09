@@ -2,6 +2,7 @@ import { Alert, IconButton, Tooltip } from '@mui/material'
 import { FileSpreadsheet, FileText, Sheet } from 'lucide-react'
 import { useState } from 'react'
 import { createExportFile, type ExportFormat, type ExportTable } from '../table-export'
+import { downloadFile } from '../download-file'
 
 export function TableExportActions({ table }: { table: ExportTable }) {
   const [busy, setBusy] = useState(false)
@@ -11,15 +12,7 @@ export function TableExportActions({ table }: { table: ExportTable }) {
     setError(false)
     try {
       const file = await createExportFile(table, format)
-      const url = URL.createObjectURL(file.blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = file.name
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      // Give the browser time to start the download before releasing its URL.
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      downloadFile(file)
     } catch {
       setError(true)
     } finally {
