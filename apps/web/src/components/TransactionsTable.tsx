@@ -1,12 +1,12 @@
 import type { Transaction } from '@finance/contracts'
 import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type SortingState } from '@tanstack/react-table'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ArrowDownLeft, ArrowUpRight, PiggyBank } from 'lucide-react'
 import { formatCurrency, formatDate, transactionTypeLabel } from '../utils'
 import { bankLabel, type TransactionRow } from '../view-model'
 import { TableExportActions } from './TableExportActions'
 
-export function TransactionsTable({ transactions, period = 'Todos os meses', filename = 'lancamentos' }: { transactions: TransactionRow[]; period?: string; filename?: string }) {
+export function TransactionsTable({ transactions, period = 'Todos os meses', filename = 'lancamentos', exportAction }: { transactions: TransactionRow[]; period?: string; filename?: string; exportAction?: ReactNode }) {
   const [sorting, setSorting] = useState<SortingState>([{ id: 'date', desc: true }])
   const columns: ColumnDef<TransactionRow>[] = [
     { accessorKey: 'date', header: 'Data', cell: ({ getValue }) => <span className="whitespace-nowrap text-sm text-[#6d7c73]">{formatDate(getValue<string>())}</span> },
@@ -23,7 +23,7 @@ export function TransactionsTable({ transactions, period = 'Todos os meses', fil
       columns: [{ label: 'Data' }, { label: 'Descrição' }, { label: 'Categoria' }, { label: 'Banco' }, { label: 'Tipo' }, { label: 'Valor', format: 'currency' }],
       rows: table.getRowModel().rows.map(({ original: row }) => [formatDate(row.date), row.description, row.categoryLabel, bankLabel(row), transactionTypeLabel(row.type), row.amount]),
       footer: ['Total filtrado (com sinal)', '', '', '', '', transactions.reduce((sum, row) => sum + row.amount, 0)],
-    }} />
+    }}>{exportAction}</TableExportActions>
     <div className="table-scroll" role="region" aria-label="Lançamentos, role horizontalmente para ver todas as colunas" tabIndex={0}><table className="transactions-table w-full min-w-[800px] text-left"><caption className="sr-only">Lançamentos recebidos. Use os cabeçalhos para ordenar.</caption><thead className="border-b border-[#e8eee7]"><tr>{table.getHeaderGroups()[0].headers.map((header) => <th key={header.id} scope="col" aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'} className="pb-3 pr-4 text-xs uppercase tracking-wider text-[#5d7163] last:pr-0">{header.column.getCanSort() ? <button type="button" className="sort-button" onClick={header.column.getToggleSortingHandler()}>{flexRender(header.column.columnDef.header, header.getContext())}<span aria-hidden="true"> {header.column.getIsSorted() === 'asc' ? '↑' : header.column.getIsSorted() === 'desc' ? '↓' : '↕'}</span></button> : flexRender(header.column.columnDef.header, header.getContext())}</th>)}</tr></thead><tbody>{table.getRowModel().rows.length === 0 ? <tr><td colSpan={columns.length} className="py-10 text-center text-sm text-[#52635a]">Nenhum lançamento corresponde aos filtros. Limpe ou ajuste os filtros para ver mais resultados.</td></tr> : table.getRowModel().rows.map((row) => <tr key={row.id} className="border-b border-[#eef2ed] last:border-0">{row.getVisibleCells().map((cell) => <td key={cell.id} className="py-4 pr-4 last:pr-0">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)}</tbody></table></div>
   </>
 }

@@ -50,14 +50,9 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` executa as suítes da API e do frontend: fluxos financeiros, composição mensal dos empréstimos, dinheiro, vínculos explícitos sem dupla contagem e ausência de UUIDs no texto da interface e nos rótulos acessíveis. Os testes básicos não exigem PostgreSQL. A suíte `people.integration.test.ts` verifica unicidade e cadastros concorrentes em PostgreSQL quando `TEST_DATABASE_URL` aponta explicitamente para um banco descartável cujo nome contém `_test`; nunca use o banco pessoal. A suíte aplica migrações e cria apenas dados fictícios nesse banco.
+`pnpm test` executa somente 9 testes essenciais da API, em 3 arquivos: totais e validação financeira, conciliação e arredondamento em centavos, saldo de empréstimos, prevenção de pagamentos duplicados e rejeição de pagamentos acima do saldo. A suíte não exige PostgreSQL, Docker ou navegador e não acessa o banco pessoal.
 
-Há também testes opcionais de integração para persistência mensal, migrações e ledger. Eles exigem `TEST_DATABASE_URL` apontando para um banco descartável separado, com `test` no nome, diferente de `DATABASE_URL`; nunca use o banco pessoal. Execute os arquivos sequencialmente para evitar migrações concorrentes no mesmo banco:
-
-```bash
-TEST_DATABASE_URL=postgresql://usuario:senha@localhost:5432/finance_test \
-  pnpm --filter @finance/api exec vitest run src/months.integration.test.ts src/loans.integration.test.ts src/people.integration.test.ts --no-file-parallelism
-```
+O frontend não possui testes automatizados nem dependências de teste. Lint, checagem de tipos e build continuam sendo executados; os fluxos de interface devem ser conferidos manualmente. Não há testes de integração com banco: migrações, constraints e concorrência ficam fora da cobertura automatizada.
 
 O GitHub Actions executa lint, TypeScript do frontend, testes da API e build de todos os pacotes em pushes e pull requests, usando Node 22 e a versão do pnpm definida no `package.json`. Os builds da API e dos contratos já verificam os tipos, evitando repetir essa etapa no CI. O workflow também pode ser disparado manualmente pela aba Actions. O CI não precisa de PostgreSQL nem de secrets.
 

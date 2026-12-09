@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
-import { Alert, Button, CircularProgress } from '@mui/material'
-import { Database, Download, RefreshCw } from 'lucide-react'
+import { Alert, Button, CircularProgress, IconButton, Tooltip } from '@mui/material'
+import { Database, FileJson, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { fetchMonths } from './api'
 import { fetchLoans } from './loans-api'
@@ -59,8 +59,6 @@ export default function App() {
           <button type="button" aria-pressed={allMonths} onClick={() => selectMonth('all')} className={`month-tab ${allMonths ? 'month-tab-active' : ''}`}>Todos os meses</button>
           {months.map((month) => <button type="button" key={month.id} aria-pressed={selectedMonth.id === month.id} onClick={() => selectMonth(month.id)} className={`month-tab ${selectedMonth.id === month.id ? 'month-tab-active' : ''}`}>{month.label}</button>)}
         </nav>
-        <div className="flex flex-col items-end gap-1"><Button variant="outlined" startIcon={<Download size={16} />} onClick={exportMonths} disabled={originalMonths.length === 0}>Baixar JSON</Button><span className="text-xs text-[#52635a]">Extratos originais, sem filtros da tabela</span></div>
-        {exportError && <Alert severity="error" className="w-full">Não foi possível gerar o arquivo. Tente novamente.</Alert>}
         </div>
       </header>
 
@@ -83,7 +81,8 @@ export default function App() {
             <ChartsView month={selectedMonth} months={months} includeUncategorized selectedCategory={categoryFilter} onSelectCategory={selectCategory} compact />
           </div>
         </>}
-        <TransactionsSection key={selectedMonth.id} months={scopedMonths} category={categoryFilter} onCategoryChange={setCategoryFilter} />
+        <TransactionsSection key={selectedMonth.id} months={scopedMonths} category={categoryFilter} onCategoryChange={setCategoryFilter} exportAction={<Tooltip title="Baixar JSON · Extratos originais, sem filtros da tabela"><span><IconButton aria-label="Baixar JSON" onClick={exportMonths} disabled={originalMonths.length === 0} sx={{ color: '#173d36', minWidth: 44, minHeight: 44 }}><FileJson size={20} /></IconButton></span></Tooltip>} />
+        {exportError && <Alert severity="error" className="mt-3">Não foi possível gerar o arquivo. Tente novamente.</Alert>}
       </main>
       <footer className="mx-auto flex max-w-[1480px] items-center justify-between border-t border-[#d9e0d8] px-5 py-6 text-xs text-[#829087] lg:px-10"><span>Feito para leitura pessoal.</span><span>Guardado não é gasto · resgate não é renda</span></footer>
     </div>

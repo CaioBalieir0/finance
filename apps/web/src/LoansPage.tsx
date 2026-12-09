@@ -1,9 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button } from '@mui/material'
-import type { ConfirmLoan, Loan, LoanRepayment, Person } from '@finance/contracts'
+import type { Loan, LoanRepayment, Person } from '@finance/contracts'
 import { normalizePersonName } from '@finance/contracts'
-import { confirmLoan, createLoan, createPerson, createRepayment, fetchLoans, LoanHttpError } from './loans-api'
+import { createLoan, createPerson, createRepayment, fetchLoans, LoanHttpError } from './loans-api'
 import { clientUuid } from './client-uuid'
 import { groupLoansByPerson, localToday, parseCents } from './loans'
 import { formatCurrency, formatDate } from './utils'
@@ -54,7 +54,7 @@ function Feedback({ error, success }: { error: Error | null; success: boolean })
   const definitive = error instanceof LoanHttpError && error.status >= 400 && error.status < 500
   return <>{error && <Alert severity="error">{error.message} {definitive
     ? error.status === 409
-      ? 'Recarregue e confira o histórico atualizado antes de corrigir os dados ou confirmar o saldo novamente. O mesmo envio conflitante foi bloqueado; nenhum novo identificador foi criado para contornar o conflito.'
+      ? 'Recarregue e confira o histórico atualizado antes de corrigir os dados. O mesmo envio conflitante foi bloqueado; nenhum novo identificador foi criado para contornar o conflito.'
       : 'O servidor rejeitou este envio. Os campos estão liberados para correção; os valores e o identificador foram preservados.'
     : 'A resposta é incerta. Os dados e o identificador foram preservados. Você pode reenviar o mesmo registro: estes endpoints de empréstimos são idempotentes, sem criar duplicatas. Não há repetição automática.'}</Alert>}{success && <p role="status" className="text-sm text-[#256347]">Registro salvo.</p>}</>
 }
@@ -62,9 +62,11 @@ function Feedback({ error, success }: { error: Error | null; success: boolean })
 export function LoansPage() {
   const ledger = useQuery({ queryKey: ['loans'], queryFn: fetchLoans })
   const [selectedPersonId, setSelectedPersonId] = useState('')
+  const [status, setStatus] = useState('all')
   const people = ledger.data?.people ?? []
-  const groups = groupLoansByPerson(people, ledger.data?.loans ?? [])
-  const visible = selectedPersonId ? groups.filter((group) => group.person.id === selectedPersonId) : groups
+  const loans = (ledger.data?.loans ?? []).filter((loan) => status === 'all' || (status === 'settled' ? loan.remainingCents === 0 : loan.remainingCents > 0))
+  const groups = groupLoansByPerson(people, loans)
+  const visible = groups.filter((group) => (!selectedPersonId || group.person.id === selectedPersonId) && (status === 'all' || group.loans.length > 0))
 
   return <main className="mx-auto max-w-[1480px] px-5 pb-16 pt-8 lg:px-10">
     <p className="eyebrow">Principal emprestado · todos os meses</p>
@@ -77,8 +79,9 @@ export function LoansPage() {
     {ledger.isPending && <p role="status" className="my-6">Carregando o controle de empréstimos...</p>}
     {ledger.isError && <div className="my-6"><Alert severity="error">{ledger.error.message}</Alert><Button onClick={() => ledger.refetch()}>Tentar carregar novamente</Button></div>}
     {ledger.data && <section className="mt-8" aria-labelledby="history-heading">
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Histórico completo</p><h2 id="history-heading" className="font-display text-xl font-bold text-[#173d36]">Por pessoa</h2></div><label className="loan-field">Histórico de pessoa<select value={selectedPersonId} onChange={(event) => setSelectedPersonId(event.target.value)}><option value="">Todas as pessoas</option>{people.map((person) => <option key={person.id} value={person.id}>{personLabel(person)}</option>)}</select></label></div>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Histórico completo</p><h2 id="history-heading" className="font-display text-xl font-bold text-[#173d36]">Por pessoa</h2></div><div className="flex flex-wrap gap-4"><label className="loan-field">Histórico de pessoa<select name="historyPersonId" value={selectedPersonId} onChange={(event) => setSelectedPersonId(event.target.value)}><option value="">Todas as pessoas</option>{people.map((person) => <option key={person.id} value={person.id}>{personLabel(person)}</option>)}</select></label><label className="loan-field">Situação<select name="status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Todos</option><option value="settled">Quitados</option><option value="open">Abertos</option></select></label></div></div>
       {groups.length === 0 && <p className="panel">Cadastre uma pessoa para começar.</p>}
+      {groups.length > 0 && visible.length === 0 && <p className="panel">Nenhum empréstimo encontrado para os filtros selecionados.</p>}
       <div className="grid gap-6">{visible.map((group) => <section className="panel" key={group.person.id} aria-label={`Empréstimos de ${personLabel(group.person)}`}>
         <h3 className="font-display text-lg font-bold text-[#173d36]">{group.person.name}</h3>
         <dl className="my-5 grid gap-3 sm:grid-cols-3"><Total label="Emprestado" cents={group.principalCents} /><Total label="Devolvido" cents={group.repaidCents} /><Total label="Saldo pelos registros" cents={group.remainingCents} /></dl>
@@ -152,8 +155,7 @@ function LoanHistory({ loan }: { loan: Loan }) {
     <dl className="my-4 flex flex-wrap gap-x-7 gap-y-3 text-sm"><div><dt>Principal</dt><dd className="font-bold">{money(loan.principalCents)}</dd></div><div><dt>Devoluções registradas</dt><dd className="font-bold">{money(loan.repaidCents)}</dd></div><div><dt>Saldo pelos registros</dt><dd className="font-bold">{money(loan.remainingCents)}</dd></div></dl>
     <h5 className="mb-2 text-sm font-bold">Histórico de devoluções · todos os meses</h5>
     {loan.repayments.length === 0 ? <p className="text-sm text-[#52635a]">Nenhuma devolução registrada. Isso não comprova ausência de pagamento.</p> : <ul className="grid gap-2">{[...loan.repayments].sort((a, b) => a.paidOn.localeCompare(b.paidOn)).map((repayment) => <li key={repayment.id} className="rounded-xl bg-[#f3f5f0] p-3 text-sm"><time dateTime={repayment.paidOn}>{formatDate(repayment.paidOn)}</time> · <strong>{money(repayment.amountCents)}</strong> · {methods[repayment.method]}{repayment.note && <p className="mt-1">{repayment.note}</p>}</li>)}</ul>}
-    <p className="mt-4 text-sm text-[#52635a]">{loan.confirmedOn ? <>Conferência registrada até <time dateTime={loan.confirmedOn}>{formatDate(loan.confirmedOn)}</time>. Não presume ausência de pagamentos após essa data.</> : 'Saldo ainda não conferido com você. Pode haver devoluções não registradas.'}</p>
-    {loan.remainingCents > 0 && <div className="mt-5 grid items-start gap-5 xl:grid-cols-2"><section className="rounded-2xl bg-[#f8faf6] p-4" aria-label={`Devolução do empréstimo de ${money(loan.principalCents)} em ${formatDate(loan.lentOn)}`}><h5 className="mb-3 font-bold text-[#173d36]">Registrar devolução</h5><RepaymentForm loan={loan} /></section><section className="rounded-2xl bg-[#f8efd8] p-4"><h5 className="mb-3 font-bold text-[#173d36]">Conferir o saldo</h5><ConfirmationForm loan={loan} /></section></div>}
+    {loan.remainingCents > 0 && <section className="mt-5 rounded-2xl bg-[#f8faf6] p-4" aria-label={`Devolução do empréstimo de ${money(loan.principalCents)} em ${formatDate(loan.lentOn)}`}><h5 className="mb-3 font-bold text-[#173d36]">Registrar devolução</h5><RepaymentForm loan={loan} /></section>}
   </article>
 }
 
@@ -187,24 +189,5 @@ function RepaymentForm({ loan }: { loan: Loan }) {
     </fieldset>
     {validation && <Alert severity="error">{validation}</Alert>}<Feedback error={write.error} success={write.success} />
     <Button type="submit" variant="outlined" disabled={write.pending || !received}>{write.pending ? 'Salvando...' : write.locked ? 'Tentar novamente' : 'Salvar devolução recebida'}</Button>
-  </form>
-}
-
-function ConfirmationForm({ loan }: { loan: Loan }) {
-  const [reviewed, setReviewed] = useState<ConfirmLoan | null>(null)
-  const today = localToday()
-  const displayed = reviewed ?? { confirmedOn: today, repaidCents: loan.repaidCents }
-  const write = useLedgerWrite((input: ConfirmLoan) => confirmLoan(loan.id, input), () => setReviewed(null))
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!reviewed) return
-    const result = await write.submit(reviewed)
-    if (result) setReviewed(null)
-  }
-  return <form aria-label={`Confirmar saldo de ${money(loan.principalCents)} emprestados em ${formatDate(loan.lentOn)}`} onSubmit={submit} className="grid gap-4">
-    <p className="text-sm leading-6">Recebeu alguma devolução em dinheiro ou em outra conta? Registre esses valores antes de confirmar. A falta de depósitos não significa que a pessoa não pagou.</p>
-    <fieldset className="loan-fields" disabled={write.locked}><label className="loan-check"><input name="reviewed" type="checkbox" checked={reviewed !== null} onChange={(event) => setReviewed(event.target.checked ? { confirmedOn: today, repaidCents: loan.repaidCents } : null)} />Conferi e confirmo: não há pagamentos adicionais até {formatDate(displayed.confirmedOn)} ({displayed.confirmedOn}), além dos {money(displayed.repaidCents)} já registrados.</label></fieldset>
-    {reviewed && (reviewed.repaidCents !== loan.repaidCents || reviewed.confirmedOn !== today) && <p role="status" className="text-sm leading-6">Os registros ou a data mudaram após a conferência. Desmarque e confira novamente; o envio mantém os valores que você confirmou.</p>}
-    <Feedback error={write.error} success={write.success} /><Button type="submit" variant="outlined" disabled={write.pending || !reviewed}>{write.pending ? 'Confirmando...' : write.locked ? 'Tentar novamente' : 'Confirmar conferência do saldo'}</Button>
   </form>
 }

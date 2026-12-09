@@ -29,11 +29,7 @@ const month = monthSchema.parse(sample)
 
 describe('regras financeiras', () => {
   it('fecha o total oficial das categorias', () => {
-    expect(categoryTotal(month.categories)).toBe(50)
     expect(categoryTotal(month.categories)).toBe(month.summary.expenseTotal)
-  })
-
-  it('remove sem categoria apenas da visualização', () => {
     expect(displayedExpenseTotal(month, true)).toBe(50)
     expect(displayedExpenseTotal(month, false)).toBe(35)
     expect(month.summary.expenseTotal).toBe(50)

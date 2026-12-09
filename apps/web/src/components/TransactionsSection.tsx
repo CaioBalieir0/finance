@@ -1,11 +1,11 @@
 import type { Month, Transaction } from '@finance/contracts'
 import { Button, TextField } from '@mui/material'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { TransactionsTable } from './TransactionsTable'
 import { bankOptions, emptyFilters, filterTransactions, transactionRows } from '../view-model'
 import { formatCurrency, transactionTypeLabel } from '../utils'
 
-export function TransactionsSection({ months, category, onCategoryChange }: { months: Month[]; category: string; onCategoryChange: (category: string) => void }) {
+export function TransactionsSection({ months, category, onCategoryChange, exportAction }: { months: Month[]; category: string; onCategoryChange: (category: string) => void; exportAction?: ReactNode }) {
   const [filters, setFilters] = useState(emptyFilters)
   const rows = transactionRows(months)
   const banks = bankOptions(rows)
@@ -28,7 +28,7 @@ export function TransactionsSection({ months, category, onCategoryChange }: { mo
       <Button variant="outlined" onClick={clear}>Limpar filtros</Button>
     </div>
     <div className="mb-4 flex flex-wrap justify-between gap-3 text-sm text-[#52635a]" role="status" aria-live="polite"><span>mostrando {filtered.length} de {rows.length} lançamentos · Banco: {banks.find((bank) => bank.value === filters.bank)?.label ?? 'Não informado'}</span><strong>Total filtrado (com sinal): {formatCurrency(total)}</strong></div>
-    {rows.length === 0 ? <p className="py-8 text-center text-[#52635a]">Este período não tem lançamentos recebidos. Os resumos disponíveis continuam acima.</p> : <TransactionsTable transactions={filtered} period={months.length === 1 ? months[0].label : 'Todos os meses'} filename={`lancamentos-${months.length === 1 ? months[0].id : 'todos-os-meses'}`} />}
+    {rows.length === 0 ? <><div className="flex justify-end">{exportAction}</div><p className="py-8 text-center text-[#52635a]">Este período não tem lançamentos recebidos. Os resumos disponíveis continuam acima.</p></> : <TransactionsTable transactions={filtered} period={months.length === 1 ? months[0].label : 'Todos os meses'} filename={`lancamentos-${months.length === 1 ? months[0].id : 'todos-os-meses'}`} exportAction={exportAction} />}
     <p className="mt-4 text-xs leading-5 text-[#52635a]">Todos os lançamentos recebidos são exibidos, sem paginação. Os totais dos resumos e categorias são os valores informados na fonte e podem diferir deste detalhamento.</p>
   </section>
 }
