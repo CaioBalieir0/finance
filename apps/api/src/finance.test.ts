@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { monthSchema } from '@finance/contracts'
-import { categoryTotal, displayedExpenseTotal } from './finance'
+import { monthSchema } from '@finance/contracts';
+import { describe, expect, it } from 'vitest';
+import { categoryTotal, displayedExpenseTotal } from './finance';
 
 const sample = {
   id: '2020-01',
@@ -21,22 +21,35 @@ const sample = {
   ],
   incomeSources: [{ id: 'salario', label: 'Salário', total: 100 }],
   transactions: [
-    { date: '2020-01-10', description: 'Compra de teste', categoryId: 'compras', type: 'expense', amount: -35 },
+    {
+      date: '2020-01-10',
+      description: 'Compra de teste',
+      categoryId: 'compras',
+      type: 'expense',
+      amount: -35,
+    },
   ],
-}
+};
 
-const month = monthSchema.parse(sample)
+const month = monthSchema.parse(sample);
 
 describe('regras financeiras', () => {
   it('fecha o total oficial das categorias', () => {
-    expect(categoryTotal(month.categories)).toBe(month.summary.expenseTotal)
-    expect(displayedExpenseTotal(month, true)).toBe(50)
-    expect(displayedExpenseTotal(month, false)).toBe(35)
-    expect(month.summary.expenseTotal).toBe(50)
-  })
+    expect(categoryTotal(month.categories)).toBe(month.summary.expenseTotal);
+    expect(displayedExpenseTotal(month, true)).toBe(50);
+    expect(displayedExpenseTotal(month, false)).toBe(35);
+    expect(month.summary.expenseTotal).toBe(50);
+  });
 
   it('rejeita datas impossíveis e totais inconsistentes', () => {
-    expect(() => monthSchema.parse({ ...sample, transactions: [{ ...sample.transactions[0], date: '2020-01-32' }] })).toThrow()
-    expect(() => monthSchema.parse({ ...sample, summary: { ...sample.summary, savedNet: 0 } })).toThrow()
-  })
-})
+    expect(() =>
+      monthSchema.parse({
+        ...sample,
+        transactions: [{ ...sample.transactions[0], date: '2020-01-32' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      monthSchema.parse({ ...sample, summary: { ...sample.summary, savedNet: 0 } }),
+    ).toThrow();
+  });
+});

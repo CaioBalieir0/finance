@@ -1,24 +1,33 @@
-import { monthImportResponseSchema, monthImportSchema, monthSchema, type Month } from '@finance/contracts'
-import { auditedMonth } from './finance'
-import { describeRoute, resolver } from 'hono-openapi'
-import { z } from 'zod'
+import {
+  type Month,
+  monthImportResponseSchema,
+  monthImportSchema,
+  monthSchema,
+} from '@finance/contracts';
+import { describeRoute, resolver } from 'hono-openapi';
+import { z } from 'zod';
+import { auditedMonth } from './finance';
 
-const messageSchema = z.object({ message: z.string() })
+const messageSchema = z.object({ message: z.string() });
 const validationErrorSchema = z.object({
   success: z.literal(false),
   error: z.object({
     name: z.literal('ZodError'),
-    issues: z.array(z.object({
-      code: z.string(),
-      path: z.array(z.union([z.string(), z.number()])),
-      message: z.string(),
-    }).passthrough()),
+    issues: z.array(
+      z
+        .object({
+          code: z.string(),
+          path: z.array(z.union([z.string(), z.number()])),
+          message: z.string(),
+        })
+        .passthrough(),
+    ),
   }),
-})
+});
 const serverError = {
   description: 'Nao foi possivel acessar os dados financeiros.',
   content: { 'application/json': { schema: resolver(messageSchema) } },
-}
+};
 
 const monthExample: Month = {
   id: '2026-01',
@@ -36,17 +45,49 @@ const monthExample: Month = {
   categories: [{ id: 'alimentacao', label: 'Alimentacao', total: 200 }],
   incomeSources: [{ id: 'salario', label: 'Salario', total: 1000 }],
   transactions: [
-    { date: '2026-01-05', description: 'Salario', categoryId: 'salario', type: 'income', amount: 1000, bankId: 'banco-exemplo', bankLabel: 'Banco exemplo' },
-    { date: '2026-01-10', description: 'Mercado', categoryId: 'alimentacao', type: 'expense', amount: -200, bankId: 'banco-exemplo', bankLabel: 'Banco exemplo' },
-    { date: '2026-01-11', description: 'Aplicacao', categoryId: 'alimentacao', type: 'saving', amount: -100, bankId: 'banco-exemplo', bankLabel: 'Banco exemplo' },
+    {
+      date: '2026-01-05',
+      description: 'Salario',
+      categoryId: 'salario',
+      type: 'income',
+      amount: 1000,
+      bankId: 'banco-exemplo',
+      bankLabel: 'Banco exemplo',
+    },
+    {
+      date: '2026-01-10',
+      description: 'Mercado',
+      categoryId: 'alimentacao',
+      type: 'expense',
+      amount: -200,
+      bankId: 'banco-exemplo',
+      bankLabel: 'Banco exemplo',
+    },
+    {
+      date: '2026-01-11',
+      description: 'Aplicacao',
+      categoryId: 'alimentacao',
+      type: 'saving',
+      amount: -100,
+      bankId: 'banco-exemplo',
+      bankLabel: 'Banco exemplo',
+    },
   ],
   importMetadata: {
     detailCoverage: 'complete',
     sources: [{ fileName: 'extrato.csv', bankId: 'banco-exemplo', bankLabel: 'Banco exemplo' }],
-    ignoredTransfers: [{ date: '2026-01-12', description: 'Transferencia entre contas proprias', amount: 50, fromBankId: 'banco-exemplo', toBankId: 'outro-banco' }],
+    ignoredTransfers: [
+      {
+        date: '2026-01-12',
+        description: 'Transferencia entre contas proprias',
+        amount: 50,
+        fromBankId: 'banco-exemplo',
+        toBankId: 'outro-banco',
+      },
+    ],
   },
-}
-const monthOutputExample = auditedMonth(monthExample)
+};
+const monthOutputExample = auditedMonth(monthExample);
 
 export const healthDocumentation = describeRoute({
   operationId: 'getHealth',
@@ -58,46 +99,58 @@ export const healthDocumentation = describeRoute({
       content: { 'application/json': { schema: resolver(z.object({ status: z.literal('ok') })) } },
     },
   },
-})
+});
 
 export const listMonthsDocumentation = describeRoute({
   operationId: 'listMonths',
   tags: ['Meses'],
   summary: 'Listar meses',
-  description: 'Retorna os documentos mensais completos em ordem decrescente de ID, com auditoria recalculada e bancos desconhecidos nulos, inclusive para dados legados.',
+  description:
+    'Retorna os documentos mensais completos em ordem decrescente de ID, com auditoria recalculada e bancos desconhecidos nulos, inclusive para dados legados.',
   responses: {
     200: {
       description: 'Meses cadastrados; a lista pode estar vazia.',
-      content: { 'application/json': { schema: resolver(z.object({ months: z.array(monthSchema) })) } },
+      content: {
+        'application/json': { schema: resolver(z.object({ months: z.array(monthSchema) })) },
+      },
     },
     500: serverError,
   },
-})
+});
 
 export const getMonthDocumentation = describeRoute({
   operationId: 'getMonth',
   tags: ['Meses'],
   summary: 'Consultar um mes',
-  parameters: [{
-    name: 'id',
-    in: 'path',
-    required: true,
-    description: 'Identificador do mes cadastrado, no formato YYYY-MM.',
-    schema: { type: 'string' },
-    example: '2026-01',
-  }],
+  parameters: [
+    {
+      name: 'id',
+      in: 'path',
+      required: true,
+      description: 'Identificador do mes cadastrado, no formato YYYY-MM.',
+      schema: { type: 'string' },
+      example: '2026-01',
+    },
+  ],
   responses: {
     200: {
       description: 'Documento mensal completo.',
-      content: { 'application/json': { schema: resolver(monthSchema), example: monthOutputExample } },
+      content: {
+        'application/json': { schema: resolver(monthSchema), example: monthOutputExample },
+      },
     },
     404: {
       description: 'Mes nao encontrado.',
-      content: { 'application/json': { schema: resolver(messageSchema), example: { message: 'Mês não encontrado.' } } },
+      content: {
+        'application/json': {
+          schema: resolver(messageSchema),
+          example: { message: 'Mês não encontrado.' },
+        },
+      },
     },
     500: serverError,
   },
-})
+});
 
 export const importMonthDocumentation = describeRoute({
   operationId: 'importMonth',
@@ -141,15 +194,26 @@ export const importMonthDocumentation = describeRoute({
         },
       },
     },
-    500: { ...serverError, description: 'Erro ao acessar os dados ou processar a requisicao, incluindo JSON malformado.' },
+    500: {
+      ...serverError,
+      description: 'Erro ao acessar os dados ou processar a requisicao, incluindo JSON malformado.',
+    },
   },
-})
+});
 
-export function loanDocumentation(operationId: string, summary: string, response: z.ZodTypeAny, input?: z.ZodTypeAny, hasId = false) {
-  const content = { 'application/json': { schema: resolver(response) } }
-  const error = { 'application/json': { schema: resolver(messageSchema) } }
+export function loanDocumentation(
+  operationId: string,
+  summary: string,
+  response: z.ZodTypeAny,
+  input?: z.ZodTypeAny,
+  hasId = false,
+) {
+  const content = { 'application/json': { schema: resolver(response) } };
+  const error = { 'application/json': { schema: resolver(messageSchema) } };
   return describeRoute({
-    operationId, tags: ['Emprestimos'], summary,
+    operationId,
+    tags: ['Emprestimos'],
+    summary,
     description: [
       'Ledger independente dos meses. Valores principalCents, amountCents, repaidCents e remainingCents em centavos inteiros, maximo 2147483647. Datas reais YYYY-MM-DD.',
       'IDs UUID estaveis fornecidos pelo cliente; sourceKey opcional nao vazio, unico por tipo de registro (global entre emprestimos para pagamentos).',
@@ -158,13 +222,51 @@ export function loanDocumentation(operationId: string, summary: string, response
       'Confirmacao exige snapshot repaidCents atual (409 se divergente), data nao futura e nao anterior ao emprestimo ou a qualquer pagamento (400). Datas futuras usam hoje UTC como limite.',
       'GET /api/loans retorna todas as pessoas e emprestimos, sem filtro mensal. GET /api/loans/{id} retorna { loan } para verificacao.',
     ].join('\n\n'),
-    ...(hasId ? { parameters: [{ name: 'id', in: 'path' as const, required: true, schema: { type: 'string' as const, format: 'uuid' } }] } : {}),
-    ...(input ? { requestBody: { required: true, content: { 'application/json': { schema: resolver(input) } } } } : {}),
+    ...(hasId
+      ? {
+          parameters: [
+            {
+              name: 'id',
+              in: 'path' as const,
+              required: true,
+              schema: { type: 'string' as const, format: 'uuid' },
+            },
+          ],
+        }
+      : {}),
+    ...(input
+      ? {
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: resolver(input) } },
+          },
+        }
+      : {}),
     responses: {
-      200: { description: input ? 'Repeticao identica.' : 'Ledger ou emprestimo completo.', content },
-      ...(input ? { 201: { description: 'Registro criado ou nova confirmacao.', content }, 409: { description: 'Conflito de ID/fonte, saldo ou snapshot.', content: error } } : {}),
-      ...(input || hasId ? { 400: { description: 'JSON, identificador, dados ou data invalidos.', content: { 'application/json': { schema: resolver(z.union([messageSchema, validationErrorSchema])) } } }, 404: { description: 'Pessoa ou emprestimo nao encontrado.', content: error } } : {}),
+      200: {
+        description: input ? 'Repeticao identica.' : 'Ledger ou emprestimo completo.',
+        content,
+      },
+      ...(input
+        ? {
+            201: { description: 'Registro criado ou nova confirmacao.', content },
+            409: { description: 'Conflito de ID/fonte, saldo ou snapshot.', content: error },
+          }
+        : {}),
+      ...(input || hasId
+        ? {
+            400: {
+              description: 'JSON, identificador, dados ou data invalidos.',
+              content: {
+                'application/json': {
+                  schema: resolver(z.union([messageSchema, validationErrorSchema])),
+                },
+              },
+            },
+            404: { description: 'Pessoa ou emprestimo nao encontrado.', content: error },
+          }
+        : {}),
       500: serverError,
     },
-  })
+  });
 }

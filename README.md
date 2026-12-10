@@ -43,6 +43,28 @@ A interface Scalar carrega seus assets de uma CDN e precisa de acesso à interne
 
 ## Verificação e build
 
+O Biome cuida do lint, da organização de imports e da formatação de todo o monorepo,
+com configuração compartilhada em `biome.json`: indentação de 2 espaços, largura
+preferencial de 100 colunas, aspas simples em JavaScript/TypeScript e ponto e vírgula.
+Dependências, builds, migrações geradas e arquivos internos do OpenCode ficam fora
+da verificação. A configuração também respeita o `.gitignore`.
+
+```bash
+pnpm format        # Aplica somente a formatação
+pnpm format:check  # Verifica a formatação sem alterar arquivos
+pnpm lint:fix      # Aplica formatação, organiza imports e faz correções seguras de lint
+```
+
+`pnpm lint` verifica lint, formatação e organização de imports sem alterar arquivos,
+inclusive no CI. A checagem de tipos continua sendo responsabilidade do TypeScript.
+Em editores com integração Biome, use a versão instalada no projeto e habilite a
+formatação ao salvar; os comandos acima também funcionam independentemente da IDE.
+
+As regras recomendadas estão habilitadas. O uso de `any` continua permitido, como
+na configuração anterior. Alertas de elementos semânticos, foco por teclado nos
+componentes e chaves por índice no painel de auditoria ficam como avisos nesta
+migração, preservando os comportamentos existentes sem desativar os diagnósticos.
+
 ```bash
 pnpm lint
 pnpm typecheck
@@ -123,14 +145,14 @@ O ledger persiste em `people`, `loans` e `loan_repayments`, separado do JSONB me
 
 O painel compõe os meses em memória a partir dos documentos importados e do ledger: principal emprestado é **gasto no mês de `lentOn`**, na categoria **Empréstimos concedidos**; cada devolução é **ganho no mês de `paidOn`**, na fonte **Devoluções de empréstimos**, inclusive dinheiro. Meses que tenham somente empréstimos ou devoluções também aparecem. Resumos, tabelas, gráficos e exportações usam a mesma composição. Não são gravadas cópias nos meses, e reimportar um extrato não apaga o ledger. Os totais bancários `statement*` permanecem os do extrato, sem inventar crédito bancário para dinheiro recebido em espécie. O mês composto é uma projeção para consulta, não um payload para reimportação.
 
-| Método e rota | Payload ou resposta |
-|---|---|
-| `GET /api/loans` | `{ people, loans }`, histórico completo |
-| `GET /api/loans/:id` | `{ loan }`, incluindo devoluções, `repaidCents`, `remainingCents` e `confirmedOn` |
-| `POST /api/people` | `{ id, name }`; retorna `{ person }` |
-| `POST /api/loans` | `{ id, personId, principalCents, lentOn, purposeConfirmed: true }`; opcionais `dueOn`, `description`, `sourceKey`; retorna `{ loan }` |
-| `POST /api/loans/:id/repayments` | `{ id, amountCents, paidOn, method, receivedConfirmed: true }`; opcionais `note`, `sourceKey`; retorna `{ loan }` |
-| `POST /api/loans/:id/confirmation` | `{ confirmedOn, repaidCents }`; retorna `{ loan }` |
+| Método e rota                      | Payload ou resposta                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/loans`                   | `{ people, loans }`, histórico completo                                                                                               |
+| `GET /api/loans/:id`               | `{ loan }`, incluindo devoluções, `repaidCents`, `remainingCents` e `confirmedOn`                                                     |
+| `POST /api/people`                 | `{ id, name }`; retorna `{ person }`                                                                                                  |
+| `POST /api/loans`                  | `{ id, personId, principalCents, lentOn, purposeConfirmed: true }`; opcionais `dueOn`, `description`, `sourceKey`; retorna `{ loan }` |
+| `POST /api/loans/:id/repayments`   | `{ id, amountCents, paidOn, method, receivedConfirmed: true }`; opcionais `note`, `sourceKey`; retorna `{ loan }`                     |
+| `POST /api/loans/:id/confirmation` | `{ confirmedOn, repaidCents }`; retorna `{ loan }`                                                                                    |
 
 IDs são UUIDs estáveis do cliente; escritas usam JSON estrito. Campos `*Cents` são centavos inteiros até `2147483647`, com principal/devolução positivos e saldos/snapshot não negativos. Datas reais usam `YYYY-MM-DD`; vencimento e pagamento não podem anteceder o empréstimo. `method` aceita `pix`, `transfer`, `cash`, `other`; as duas confirmações booleanas exigem o literal `true`.
 

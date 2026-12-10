@@ -15,9 +15,7 @@
     { "id": "compras", "label": "Compras", "total": 50 },
     { "id": "reserva", "label": "Reserva", "total": 0 }
   ],
-  "incomeSources": [
-    { "id": "salario", "label": "Salario", "total": 100 }
-  ],
+  "incomeSources": [{ "id": "salario", "label": "Salario", "total": 100 }],
   "transactions": [
     {
       "date": "2026-09-01",
@@ -59,11 +57,25 @@
   "importMetadata": {
     "detailCoverage": "complete",
     "sources": [
-      { "fileName": "extrato-2026-09.csv", "bankId": "banco-exemplo", "bankLabel": "Banco Exemplo" },
-      { "fileName": "outro-extrato-2026-09.csv", "bankId": "outro-banco", "bankLabel": "Outro Banco" }
+      {
+        "fileName": "extrato-2026-09.csv",
+        "bankId": "banco-exemplo",
+        "bankLabel": "Banco Exemplo"
+      },
+      {
+        "fileName": "outro-extrato-2026-09.csv",
+        "bankId": "outro-banco",
+        "bankLabel": "Outro Banco"
+      }
     ],
     "ignoredTransfers": [
-      { "date": "2026-09-05", "description": "Entre contas proprias", "amount": 10, "fromBankId": "banco-exemplo", "toBankId": "outro-banco" }
+      {
+        "date": "2026-09-05",
+        "description": "Entre contas proprias",
+        "amount": 10,
+        "fromBankId": "banco-exemplo",
+        "toBankId": "outro-banco"
+      }
     ]
   }
 }

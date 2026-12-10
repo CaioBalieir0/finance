@@ -1,5 +1,5 @@
-import 'dotenv/config'
-import { defineConfig } from 'drizzle-kit'
+import 'dotenv/config';
+import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
   dialect: 'postgresql',
@@ -8,4 +8,4 @@ export default defineConfig({
   dbCredentials: {
     url: process.env.DATABASE_URL ?? 'postgres://finance:finance@localhost:5432/finance',
   },
-})
+});

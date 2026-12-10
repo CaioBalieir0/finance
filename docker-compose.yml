@@ -6,11 +6,11 @@ services:
       POSTGRES_PASSWORD: finance
       POSTGRES_DB: finance
     ports:
-      - '127.0.0.1:5432:5432'
+      - "127.0.0.1:5432:5432"
     volumes:
       - finance-postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U finance -d finance']
+      test: ["CMD-SHELL", "pg_isready -U finance -d finance"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -27,9 +27,9 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - '100.71.86.6:3333:3333'
+      - "100.71.86.6:3333:3333"
     healthcheck:
-      test: ['CMD-SHELL', 'wget --spider -q http://localhost:3333/api/health || exit 1']
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3333/api/health || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -44,7 +44,7 @@ services:
       api:
         condition: service_healthy
     ports:
-      - '100.71.86.6:4173:80'
+      - "100.71.86.6:4173:80"
 
 volumes:
   finance-postgres:

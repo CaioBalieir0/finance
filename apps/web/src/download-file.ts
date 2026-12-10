@@ -1,14 +1,14 @@
 export function downloadFile(file: { name: string; blob: Blob }) {
-  const url = URL.createObjectURL(file.blob)
-  const link = document.createElement('a')
+  const url = URL.createObjectURL(file.blob);
+  const link = document.createElement('a');
   try {
-    link.href = url
-    link.download = file.name
-    document.body.appendChild(link)
-    link.click()
+    link.href = url;
+    link.download = file.name;
+    document.body.appendChild(link);
+    link.click();
   } finally {
-    link.remove()
+    link.remove();
     // Allow the browser to start reading the file before releasing its URL.
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 }
