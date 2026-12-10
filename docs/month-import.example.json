@@ -1,4 +1,5 @@
 {
+  "importId": "00000000-0000-4000-8000-000000000001",
   "id": "2026-09",
   "label": "Setembro de 2026",
   "currency": "BRL",
@@ -24,7 +25,9 @@
       "type": "income",
       "amount": 100,
       "bankId": "banco-exemplo",
-      "bankLabel": "Banco Exemplo"
+      "bankLabel": "Banco Exemplo",
+      "accountId": "conta-principal",
+      "sourceId": "salario-1"
     },
     {
       "date": "2026-09-02",
@@ -33,7 +36,9 @@
       "type": "expense",
       "amount": -50,
       "bankId": "banco-exemplo",
-      "bankLabel": "Banco Exemplo"
+      "bankLabel": "Banco Exemplo",
+      "accountId": "conta-principal",
+      "sourceId": "compra-1"
     },
     {
       "date": "2026-09-03",
@@ -42,7 +47,9 @@
       "type": "saving",
       "amount": -20,
       "bankId": "banco-exemplo",
-      "bankLabel": "Banco Exemplo"
+      "bankLabel": "Banco Exemplo",
+      "accountId": "conta-principal",
+      "sourceId": "aplicacao-1"
     },
     {
       "date": "2026-09-04",
@@ -51,7 +58,9 @@
       "type": "redemption",
       "amount": 5,
       "bankId": "banco-exemplo",
-      "bankLabel": "Banco Exemplo"
+      "bankLabel": "Banco Exemplo",
+      "accountId": "conta-principal",
+      "sourceId": "resgate-1"
     }
   ],
   "importMetadata": {

@@ -37,7 +37,7 @@ Com a API em execução, acesse:
 - Scalar (documentação interativa): `http://localhost:3333/api/docs`.
 - Especificação OpenAPI em JSON: `http://localhost:3333/api/openapi.json`.
 
-A especificação é gerada automaticamente a partir dos contratos Zod compartilhados e dos metadados das rotas. Ela documenta health check, listagem e consulta de meses, importação, pessoas, empréstimos, devoluções e conferências, incluindo parâmetros, schemas e respostas de erro. O Scalar permite testar as requisições diretamente contra a API configurada, sem proxy externo. A importação cria ou substitui os dados do mês informado. Em containers, use a base publicada no Compose também para `/api/docs` e `/api/openapi.json`.
+A especificação é gerada automaticamente a partir dos contratos Zod compartilhados e dos metadados das rotas. Ela documenta health check, listagem e consulta de meses, importação, pessoas, empréstimos, devoluções e conferências, incluindo parâmetros, schemas e respostas de erro. O Scalar permite testar as requisições diretamente contra a API configurada, sem proxy externo. A importação acrescenta lotes ao mês sem substituir seu conteúdo. Em containers, use a base publicada no Compose também para `/api/docs` e `/api/openapi.json`.
 
 A interface Scalar carrega seus assets de uma CDN e precisa de acesso à internet para abrir. Isso não altera o funcionamento local do painel ou da API. A documentação e o JSON OpenAPI não exigem conexão com o PostgreSQL; consultas de dados, importações e escritas no ledger exigem o banco. A API não tem autenticação e deve ser usada apenas em ambiente pessoal de confiança, sem exposição pública.
 
@@ -72,19 +72,25 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` executa somente 9 testes essenciais da API, em 3 arquivos: totais e validação financeira, conciliação e arredondamento em centavos, saldo de empréstimos, prevenção de pagamentos duplicados e rejeição de pagamentos acima do saldo. A suíte não exige PostgreSQL, Docker ou navegador e não acessa o banco pessoal.
+`pnpm test` executa os testes essenciais da API e os testes de importação incremental: contratos, conciliação, centavos, empréstimos, sobreposição de extratos, reenvio idempotente e conflitos. Por padrão, não exige PostgreSQL, Docker ou navegador e não acessa o banco pessoal.
 
-O frontend não possui testes automatizados nem dependências de teste. Lint, checagem de tipos e build continuam sendo executados; os fluxos de interface devem ser conferidos manualmente. Não há testes de integração com banco: migrações, constraints e concorrência ficam fora da cobertura automatizada.
+Os testes `month-imports.integration.test.ts` usam PostgreSQL real quando `MONTH_IMPORT_TEST_DATABASE_URL` está definida. Use exclusivamente um banco descartável cujo nome termine em `_test`: a suíte aplica as migrações e limpa `months` e `month_imports` entre testes. Cobre concorrência, constraints, rollback e reenvio pela rota HTTP. Nunca aponte essa variável para o banco pessoal.
 
-O GitHub Actions executa lint, TypeScript do frontend, testes da API e build de todos os pacotes em pushes e pull requests, usando Node 22 e a versão do pnpm definida no `package.json`. Os builds da API e dos contratos já verificam os tipos, evitando repetir essa etapa no CI. O workflow também pode ser disparado manualmente pela aba Actions. O CI não precisa de PostgreSQL nem de secrets.
+```bash
+MONTH_IMPORT_TEST_DATABASE_URL=postgres://usuario:senha@localhost:5432/finance_import_test pnpm test
+```
+
+O frontend não possui suíte própria de testes nem dependências de teste. Lint, checagem de tipos e build continuam sendo executados; os fluxos de interface devem ser conferidos manualmente.
+
+O GitHub Actions executa lint, TypeScript do frontend, testes da API e build de todos os pacotes em pushes e pull requests, usando Node 22 e a versão do pnpm definida no `package.json`. Os builds da API e dos contratos já verificam os tipos, evitando repetir essa etapa no CI. O workflow também pode ser disparado manualmente pela aba Actions. O CI cria um serviço PostgreSQL descartável para os testes de integração, sem secrets ou acesso ao banco pessoal.
 
 ## Dados e novo mês
 
-Um banco novo começa sem meses. Para adicionar um mês, prepare um JSON seguindo o schema de `packages/contracts/src/index.ts` e importe-o pela API.
+Um banco novo começa sem meses. Para adicionar dados, prepare um lote seguindo `monthBatchImportSchema` em `packages/contracts/src/index.ts` e importe-o pela API. É possível enviar vários lotes do mesmo banco e mês, inclusive com períodos sobrepostos.
 
-O formato contém `id`, `label`, `currency`, `summary`, `categories`, `incomeSources` e `transactions`. `summary.expenseTotal` é o gasto real oficial e a soma das categorias precisa fechar com esse valor, com tolerância de um centavo. As fontes de entrada fecham com `summary.incomeTotal`.
+O formato contém `importId` (UUID estável do lote), `id` (mês `YYYY-MM`), `label`, `currency`, `summary`, `categories`, `incomeSources`, `transactions` e `importMetadata.detailCoverage: "complete"`. Resumo e categorias descrevem **somente os movimentos enviados nesse lote**, não o mês acumulado. Todos os tipos precisam estar detalhados e fechar exatamente em centavos com o resumo, categorias e fontes. Valores em BRL têm no máximo duas casas decimais. Um lote pode ser apenas uma parte do mês, mas não pode conter apenas uma amostra dos valores do seu próprio resumo.
 
-A API cria ou atualiza o mês pelo `id`:
+A API acrescenta os movimentos novos ao mês pelo `id`, sem apagar os anteriores:
 
 ```bash
 curl -X POST http://localhost:3333/api/months/import \
@@ -94,7 +100,25 @@ curl -X POST http://localhost:3333/api/months/import \
 
 JSON inválido ou inconsistente retorna `400` com a mensagem de validação, sem deixar a interface em branco.
 
-### Banco e metadados opcionais
+### Lotes e idempotência
+
+Para importações assistidas por agente, a skill
+[`financas-importacao-mensal`](.opencode/skills/financas-importacao-mensal/SKILL.md)
+orienta leitura de CSV, PDF, planilhas, imagens e outros formatos legíveis,
+esclarecimento de dúvidas, montagem do JSON, prevenção de duplicações e confirmação
+da prévia antes de qualquer POST. Empréstimos são tratados como complemento.
+
+- Gere um UUID `importId` por lote e preserve-o em reenvios. Mesmo UUID e conteúdo validado retornam `200`, `imported: false`, `addedTransactions: 0` e o mês atual, mesmo que outros lotes já tenham sido importados. A ordem das propriedades JSON não importa; a ordem dos arrays importa.
+- Novo lote aceito retorna `201`, `imported: true`, `importId`, `addedTransactions`, `duplicateTransactions` e `month` consolidado. Um lote pode ser novo e conter apenas movimentos já conhecidos: é registrado, mas não soma valores novamente.
+- O mesmo `importId` com conteúdo diferente retorna `409`. Não gere outro UUID para contornar conflito nem tente corrigir uma importação reenviando dados alterados. Esta rota não oferece substituição ou edição de movimentos existentes.
+- Cada lançamento exige `bankId`, `bankLabel` e `accountId`: use um apelido opaco e estável para a conta, nunca o número real. `sourceId` é opcional e deve ser o identificador original do movimento bancário, não um hash inventado de data/valor/descrição nem o número da linha no arquivo.
+- A identidade confiável é `bankId + accountId + sourceId`. Movimentos já recebidos com essa identidade e os mesmos dados não entram novamente nos totais. Dados financeiros, classificação ou vínculo de empréstimo diferentes para a mesma identidade retornam `409`. Duas compras iguais com IDs originais diferentes são preservadas.
+- Sem ID original em qualquer lado, uma coincidência de data, descrição normalizada, valor e tipo com origem compatível retorna `409` para conciliação. Identidade repetida dentro do próprio lote também é rejeitada. Nada é removido por heurística; se o banco não fornece ID, prepare lotes sem sobreposição ambígua.
+- A gravação do mês e do lote ocorre na mesma transação, com trava por mês inclusive antes de sua criação. Importações simultâneas não perdem dados; conflitos e falhas não persistem parte do lote. Após timeout, reenvie somente o mesmo UUID e payload aprovado; a proteção idempotente também vale sob concorrência.
+- Meses antigos continuam disponíveis no GET. Um mês incompleto, divergente ou com principal nos agregados legados retorna `409` ao tentar acrescentar dados; primeiro será necessária conciliação explícita. A migração não inventa identidades nem reconstrói lançamentos ausentes. Não existe nesta rota um mecanismo para substituir esse documento antigo.
+- `income` deve referenciar uma fonte, e `expense` uma categoria. Datas devem pertencer ao mês. `loansLentTotal` e `loanRepaymentsTotal` não podem ser diferentes de zero em lotes novos: detalhe o principal como `expense`/`income` vinculado ao ledger, sem duplicá-lo nos agregados. `savedNet` não negativo continua sendo uma limitação do contrato, tanto no lote quanto no mês consolidado.
+
+### Banco e metadados
 
 O exemplo completo e importável está em [`docs/month-import.example.json`](docs/month-import.example.json). Seus valores são ilustrativos, não regras de negócio:
 
@@ -104,16 +128,16 @@ curl -X POST http://localhost:3333/api/months/import \
   --data-binary @docs/month-import.example.json
 ```
 
-- Cada transação pode trazer `bankId` (identificador estável, até 120 caracteres) e `bankLabel` (nome de exibição, até 200 caracteres), sempre juntos. Payloads antigos podem omitir ambos ou enviar ambos como `null`; GET e POST retornam `null` nesses casos e a interface exibe “Não informado”. Não se deduz banco pela descrição.
+- Novos lotes exigem banco e conta por transação. `bankId` tem até 120 caracteres; `bankLabel`, `accountId` e `sourceId`, até 200. Dados antigos ainda podem omitir banco e conta; o GET devolve bancos desconhecidos como `null`, e a interface exibe “Não informado”. Não se deduz banco pela descrição.
 - O mesmo `bankId` precisa usar o mesmo nome nas transações e fontes do mês. Reutilize IDs e nomes entre os meses para manter os filtros consistentes.
-- `importMetadata` é opcional e aceita `null`. `detailCoverage` pode ser `complete` ou `partial`; quando ausente, a cobertura é desconhecida. Esse campo descreve a cobertura declarada, não garante a completude.
+- Novos lotes exigem `importMetadata.detailCoverage: "complete"`, indicando cobertura completa dos valores do lote, não que todos os extratos do mês já foram enviados. Nos documentos antigos, cobertura parcial ou desconhecida continua disponível para consulta.
 - `sources` lista até 1.000 arquivos/bancos considerados: `fileName` opcional (até 500 caracteres), `bankId` e `bankLabel` opcionais, mas juntos quando presentes. Arquivos sem banco também são aceitos. Informe apenas o nome do arquivo, sem caminhos locais, credenciais ou números de conta.
 - `ignoredTransfers` lista até 10.000 transferências internas previamente excluídas do resumo e das transações: `amount` não negativo, `date` opcional (`YYYY-MM-DD`), `description` opcional (até 2.000 caracteres), `fromBankId` e `toBankId` opcionais. Cada item representa uma transferência, não suas duas pontas. Essas informações são declaradas pelo importador, não deduzidas pelo servidor.
-- A importação continua substituindo o documento inteiro pelo ID do mês, não mesclando dados de bancos. Envie todos os bancos do mês no mesmo JSON. Omitir metadados em uma reimportação limpa os metadados anteriores. Omitir banco não reaproveita a origem da versão anterior.
+- Metadados de lotes novos são acumulados sem apagar os anteriores. `sources` e `ignoredTransfers` são declarações do importador: entradas iguais vindas de lotes distintos podem aparecer mais de uma vez, mas nunca alteram os totais financeiros. Os limites também valem para o documento consolidado; excedê-los retorna `409`. Reenvio do mesmo lote não repete metadados.
 
 ### Auditoria somente leitura
 
-O servidor calcula `audit` em cada GET e na resposta do POST, inclusive para meses antigos. Não é necessário enviar esse objeto; se enviado, é ignorado e recalculado. Não se persistem resultados declarados pelo cliente, nem um histórico de cada reimportação. Os metadados de origem ficam armazenados com o mês. A auditoria confere o documento importado original, não a projeção que acrescenta movimentos do ledger na interface; lançamentos vinculados por `loanMovementId` continuam incluídos normalmente nos totais importados.
+O servidor calcula `audit` em cada GET e na resposta do POST, inclusive para meses antigos. Não é necessário enviar esse objeto; se enviado, é ignorado e recalculado. O resultado da auditoria não é persistido; os lotes aceitos ficam registrados separadamente em `month_imports`, com UUID, fingerprint e payload validado. Os metadados de origem ficam armazenados com o mês. A auditoria confere o documento importado consolidado, não a projeção que acrescenta movimentos do ledger na interface; lançamentos vinculados por `loanMovementId` continuam incluídos normalmente nos totais importados.
 
 - Compara gastos com a soma das categorias, renda com a soma das fontes, guardado líquido com aplicações menos resgates e totais do extrato com operações mais aplicações/resgates e os campos opcionais de empréstimos.
 - Soma separadamente transações `income`, `expense`, `saving` e `redemption`, usando magnitudes positivas, e compara com os totais oficiais correspondentes. Confere também os gastos detalhados de cada categoria e as entradas de cada fonte. Aplicações nunca entram no gasto operacional e resgates nunca entram na renda operacional.
@@ -121,12 +145,14 @@ O servidor calcula `audit` em cada GET e na resposta do POST, inclusive para mes
 - Conta todos os lançamentos com `categoryId: "sem-categoria"`, com total absoluto e total com sinal. Essa categoria precisa estar cadastrada no documento quando referenciada, como já exigido pelos payloads antigos.
 - Sinaliza possíveis duplicados pela combinação de data, descrição normalizada (caixa/espaços/Unicode), valor com sinal em centavos, tipo, categoria e ID do banco. Os índices são os da lista original, iniciando em zero. É uma heurística: compras legítimas iguais podem ser sinalizadas e duplicados com descrições/categorias diferentes podem não ser encontrados. Nenhum item é excluído ou mesclado.
 - Emite avisos para cobertura parcial/desconhecida, banco desconhecido, datas fora do mês, sem categoria e possíveis duplicados. `status` é `divergences` se qualquer diferença for diferente de zero, senão `warnings` se houver avisos, senão `ok`.
-- As validações anteriores continuam retornando `400` para resumos/categorias/fontes inconsistentes (tolerância histórica de um centavo), datas impossíveis, referências inválidas e sinais errados. Diferenças entre resumo e detalhamento continuam aceitas, agora com auditoria explícita, pois documentos antigos podem conter apenas amostras. A auditoria pode mostrar uma diferença de um centavo aceita pela tolerância histórica.
+- O GET mantém a compatibilidade com documentos históricos e sua tolerância de um centavo no resumo. A auditoria pode mostrar divergências desses documentos. O POST incremental é mais estrito: aceita somente lotes completamente detalhados e conciliados exatamente em centavos; não aceita diferenças entre resumo e detalhamento.
 - Transferências ignoradas e arquivos/bancos declarados são mostrados sem modificar os totais. O servidor não lê os extratos originais, não confirma que todos os arquivos foram enviados e não identifica automaticamente transferências entre contas. O ledger de empréstimos continua independente do mês.
 
-### Migração dos metadados
+### Migrações
 
 A migração aditiva `apps/api/drizzle/0003_month_import_metadata.sql` acrescenta apenas `months.import_metadata JSONB` anulável, depois da migração `0002` de unicidade de pessoas. Os bancos das transações ficam no JSONB já existente, sem tabela nova, backfill destrutivo ou banco inventado para dados antigos. Aplique as migrações com `pnpm db:migrate` antes de executar esta versão da API; o comando também aplica migrações pendentes anteriores.
+
+A migração `0004_month_import_batches.sql` cria `month_imports` com chave UUID, referência ao mês, fingerprint, payload JSONB e data de aceitação. Não altera os meses existentes nem o ledger. A nova versão do POST exige `importId` e os campos de proveniência descritos acima; clientes antigos precisam se adaptar. Os GETs permanecem compatíveis. Nenhuma migração é aplicada automaticamente pela importação.
 
 O projeto não tem executor de migrações `down`. Para reversão, faça backup/exportação dos metadados e reverta primeiro a aplicação; gere uma nova migração corretiva com Drizzle removendo a coluna (`ALTER TABLE "months" DROP COLUMN "import_metadata";`), mantendo journal e snapshots coerentes. Isso remove os metadados, mas não os resumos nem o JSON de transações. Não altere manualmente migrações já aplicadas ou o journal do banco. Nenhuma migração é aplicada automaticamente pela importação.
 
@@ -181,7 +207,7 @@ Quando um empréstimo ou devolução já estiver contabilizado em `expenseTotal`
 - Tabelas, abas e gráficos usam rolagem controlada em telas pequenas. Os eixos monetários são abreviados; tooltips e a tabela de evolução preservam valores completos. Não há gráfico de pizza/rosca.
 - As tabelas de lançamentos, categorias e comparativo mensal têm ícones para baixar Excel (.xlsx), PDF e CSV. A exportação ocorre no navegador, sem envio a terceiros, e usa as mesmas linhas e a mesma ordem da tabela, respeitando os filtros aplicáveis. Excel preserva valores numéricos; CSV usa UTF-8, ponto e vírgula e vírgula decimal. Tabelas vazias ficam com os downloads desabilitados.
 - O banco aparece na tabela e nas exportações de lançamentos. O filtro lista somente bancos presentes nas transações do período, com “Todos os bancos” e “Não informado” quando necessário. Combina com categoria, busca, tipo, datas e ordenação; o subtotal é explicitamente filtrado e os cartões mensais não mudam.
-- “Baixar JSON”, junto à seleção do período, exporta o documento importado completo como `financas-YYYY-MM.json`, diretamente compatível com o POST. Em “Todos os meses”, exporta `financas-todos-os-meses.json` com `{ "months": [...] }`; para reimportar esse arquivo, envie cada documento separadamente ao POST. O JSON usa indentação de dois espaços e preserva resumo, categorias, fontes, transações, banco, `loanMovementId`, metadados e auditoria. Não exporta a projeção do ledger nem movimentos virtuais: em meses existentes apenas no ledger, o download fica desabilitado. Filtros da tabela não afetam o JSON. Apenas campos financeiros/proveniência conhecidos são exportados, sem propriedades internas do banco/interface ou credenciais.
+- “Baixar JSON”, junto à seleção do período, exporta o documento consolidado como `financas-YYYY-MM.json`. Em “Todos os meses”, exporta `financas-todos-os-meses.json` com `{ "months": [...] }`. É uma exportação para consulta/backup, não um lote de importação: não contém `importId` nem substitui o histórico de lotes. Não a envie diretamente ao POST, especialmente com dados legados incompletos. O JSON usa indentação de dois espaços e preserva resumo, categorias, fontes, transações, banco, `accountId`, `sourceId`, `loanMovementId`, metadados e auditoria. Não exporta a projeção do ledger nem movimentos virtuais: em meses existentes apenas no ledger, o download fica desabilitado. Filtros da tabela não afetam o JSON. Apenas campos financeiros/proveniência conhecidos são exportados, sem propriedades internas do banco/interface ou credenciais.
 
 ## Decisões técnicas
 

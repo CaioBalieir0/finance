@@ -13,7 +13,9 @@
       "dependsOn": ["^lint"]
     },
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "env": ["MONTH_IMPORT_TEST_DATABASE_URL"],
+      "cache": false
     },
     "typecheck": {
       "dependsOn": ["^build"]

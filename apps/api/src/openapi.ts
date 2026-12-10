@@ -1,7 +1,7 @@
 import {
   type Month,
+  monthBatchImportSchema,
   monthImportResponseSchema,
-  monthImportSchema,
   monthSchema,
 } from '@finance/contracts';
 import { describeRoute, resolver } from 'hono-openapi';
@@ -53,6 +53,8 @@ const monthExample: Month = {
       amount: 1000,
       bankId: 'banco-exemplo',
       bankLabel: 'Banco exemplo',
+      accountId: 'conta-principal',
+      sourceId: 'salario-1',
     },
     {
       date: '2026-01-10',
@@ -62,6 +64,8 @@ const monthExample: Month = {
       amount: -200,
       bankId: 'banco-exemplo',
       bankLabel: 'Banco exemplo',
+      accountId: 'conta-principal',
+      sourceId: 'compra-1',
     },
     {
       date: '2026-01-11',
@@ -71,6 +75,8 @@ const monthExample: Month = {
       amount: -100,
       bankId: 'banco-exemplo',
       bankLabel: 'Banco exemplo',
+      accountId: 'conta-principal',
+      sourceId: 'aplicacao-1',
     },
   ],
   importMetadata: {
@@ -155,34 +161,44 @@ export const getMonthDocumentation = describeRoute({
 export const importMonthDocumentation = describeRoute({
   operationId: 'importMonth',
   tags: ['Meses'],
-  summary: 'Importar ou substituir um mes',
+  summary: 'Acrescentar um lote ao mes sem substituir os dados existentes',
   description: [
-    'Cria ou substitui o documento completo pelo ID. Retorna 201 em ambos os casos.',
-    'IDs de categorias e fontes devem ser unicos em suas respectivas listas.',
-    'Categorias e fontes devem fechar com os totais de gastos e renda, com tolerancia de um centavo.',
-    'Valores mensais em reais (BRL), nao centavos. Guardado liquido deve ser aplicacoes menos resgates.',
-    'statementExpenseTotal = expenseTotal + savedApplied + (loansLentTotal ?? 0).',
-    'statementIncomeTotal = incomeTotal + savedRedeemed + (loanRepaymentsTotal ?? 0).',
-    'Principal emprestado e devolvido inclui somente movimentos bancarios do recorte; dinheiro em especie nao altera meses. O ledger nao modifica estes totais automaticamente.',
-    'Lancamentos devem usar datas validas e referenciar uma categoria ou fonte existente.',
-    'Entradas e resgates usam valores positivos; gastos e aplicacoes usam valores negativos.',
-    'bankId e bankLabel sao opcionais e nulos quando desconhecidos; quando conhecidos exigem strings nao vazias em par. O mesmo ID deve manter o mesmo nome no mes, inclusive nas fontes de importacao. IDs nao possuem prefixos ou palavras reservadas.',
-    'importMetadata opcional e anulavel: detailCoverage complete/partial, sources e ignoredTransfers documentam a origem e transferencias excluidas. A substituicao troca todos os metadados; null ou omissao limpa os anteriores. Valores das transferencias sao magnitudes nao negativas em reais e nao alteram os totais.',
-    'audit enviado pelo cliente e ignorado, nunca persistido. GET e POST recalculam audit version 1: checks em reais com diferenca actual - expected calculada em centavos, totais positivos por tipo, sem categoria absoluto e assinado, duplicatas por indices base zero sem excluir lancamentos e avisos em portugues. Divergencias prevalecem sobre avisos.',
-    'loanMovementId e preservado junto com banco e metadados. A auditoria concilia apenas o documento importado: movimentos vinculados continuam incluidos nos totais de seu tipo e categoria; o ledger nao e somado ou consultado pela auditoria.',
-    'Detalhamento parcial continua aceito mesmo divergindo do resumo; a auditoria sinaliza a diferenca e limitacoes de cobertura. Aplicacoes e resgates nao sao gastos operacionais. Bancos legados nunca sao inferidos.',
+    'importId UUID e obrigatorio e identifica o lote globalmente. Novo lote retorna 201 com imported=true. Reenvio do mesmo UUID e conteudo validado retorna 200 com imported=false, addedTransactions=0 e o mes atual. UUID com conteudo diferente retorna 409. A ordem das propriedades JSON nao importa; a ordem dos arrays importa.',
+    'Aceita varios lotes do mesmo banco/conta/mes, inclusive com periodos sobrepostos. Cada lote descreve somente os valores enviados, nao o resumo acumulado do mes. Os totais sao somados apenas para movimentos novos.',
+    'Cada lancamento exige bankId, bankLabel e accountId opaco e estavel, sem numero real de conta. sourceId opcional e o ID original do movimento no banco, nunca inventado a partir de data/descricao/valor. Sua identidade e bankId + accountId + sourceId. IDs confiaveis diferentes mantem compras iguais separadas.',
+    'Identidade ja existente com os mesmos dados e ignorada na soma; com dados financeiros/classificacao/vinculo diferentes retorna 409. Identidade repetida dentro do lote e rejeitada. Na falta de ID original em qualquer lado, coincidencia de data, descricao normalizada, valor e tipo, com origem compativel, retorna 409 para conciliacao; nenhum item e excluido por heuristica.',
+    'detailCoverage deve ser complete: detalhamento completo do lote, nao declaracao de que todo o mes ja foi enviado. Categorias, fontes, todos os tipos de movimento e totais do extrato devem fechar exatamente em centavos. Valores BRL com no maximo duas casas decimais. Lotes parciais, vazios, com datas fora do mes ou agregados legados de principal nao zero retornam 400.',
+    'Entradas e resgates sao positivos; gastos e aplicacoes negativos. income referencia fonte, expense referencia categoria. savedNet = savedApplied - savedRedeemed continua nao negativo. Principal bancario deve ser detalhado em expense/income com loanMovementId quando aplicavel, nao em loansLentTotal/loanRepaymentsTotal. O ledger nao e alterado.',
+    'Meses antigos permanecem legiveis sem migrar seus dados. Acrescimos sobre documentos incompletos, nao conciliados ou com principal legado sao bloqueados com 409. Nomes de banco/categoria/fonte conflitantes e vinculos de emprestimo repetidos tambem retornam 409.',
+    'Operacao atomica e serializada por mes no PostgreSQL: falha ou conflito nao grava parte do lote e requisicoes simultaneas nao apagam dados umas das outras. O POST nao oferece substituicao ou correcao destrutiva.',
+    'sources e ignoredTransfers sao declaracoes de origem acumuladas entre lotes, sem alterar totais; limite consolidado de 1000 fontes e 10000 transferencias. Reenvio do mesmo lote nao repete metadados. audit do cliente e ignorado e o relatorio e recalculado; o resultado nao e persistido.',
   ].join('\n\n'),
   requestBody: {
     required: true,
-    content: { 'application/json': { schema: resolver(monthImportSchema), example: monthExample } },
+    content: {
+      'application/json': {
+        schema: resolver(monthBatchImportSchema),
+        example: { importId: '00000000-0000-4000-8000-000000000001', ...monthExample },
+      },
+    },
   },
   responses: {
+    200: {
+      description: 'Lote identico ja recebido; nenhuma escrita, retorna o mes atual.',
+      content: { 'application/json': { schema: resolver(monthImportResponseSchema) } },
+    },
     201: {
-      description: 'Mes importado com sucesso.',
+      description: 'Novo lote aceito e consolidado atomicamente no mes.',
       content: {
         'application/json': {
           schema: resolver(monthImportResponseSchema),
-          example: { month: monthOutputExample, imported: true },
+          example: {
+            month: monthOutputExample,
+            imported: true,
+            importId: '00000000-0000-4000-8000-000000000001',
+            addedTransactions: 3,
+            duplicateTransactions: 0,
+          },
         },
       },
     },
@@ -193,6 +209,11 @@ export const importMonthDocumentation = describeRoute({
           schema: resolver(validationErrorSchema),
         },
       },
+    },
+    409: {
+      description:
+        'Lote alterado, identidade conflitante, sobreposicao ambigua ou mes legado incompleto. Nenhuma alteracao persistida.',
+      content: { 'application/json': { schema: resolver(messageSchema) } },
     },
     500: {
       ...serverError,

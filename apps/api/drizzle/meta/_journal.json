@@ -29,6 +29,13 @@
       "when": 1796835120073,
       "tag": "0003_month_import_metadata",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796862218103,
+      "tag": "0004_month_import_batches",
+      "breakpoints": true
     }
   ]
 }

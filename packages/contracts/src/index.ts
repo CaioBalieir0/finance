@@ -57,6 +57,11 @@ const validDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data deve usar o formato YYYY-MM-DD')
   .refine(isValidDate, 'Data inválida');
+const movementReferenceSchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((value) => value.trim().length > 0, 'Identificador vazio');
 
 export const importMetadataSchema = z.object({
   detailCoverage: z.enum(['complete', 'partial']).optional(),
@@ -129,10 +134,20 @@ export const transactionSchema = z
     loanMovementId: z.string().uuid().toLowerCase().optional(),
     bankId: bankIdSchema.nullable().optional(),
     bankLabel: bankLabelSchema.nullable().optional(),
+    accountId: movementReferenceSchema.optional(),
+    sourceId: movementReferenceSchema.optional(),
   })
   .refine((transaction) => (transaction.bankId == null) === (transaction.bankLabel == null), {
     path: ['bankLabel'],
     message: 'Banco exige ID e nome juntos, ou ambos desconhecidos',
+  })
+  .refine((transaction) => !transaction.accountId || transaction.bankId != null, {
+    path: ['accountId'],
+    message: 'Conta exige banco conhecido',
+  })
+  .refine((transaction) => !transaction.sourceId || Boolean(transaction.accountId), {
+    path: ['sourceId'],
+    message: 'ID original exige conta e banco conhecidos',
   });
 
 const monthFieldsSchema = z.object({
@@ -268,6 +283,85 @@ function validateMonth(month: z.infer<typeof monthFieldsSchema>, context: z.Refi
 
 // Import input deliberately excludes audit: client-provided audit is stripped, not trusted.
 export const monthImportSchema = monthFieldsSchema.superRefine(validateMonth);
+export const monthBatchImportSchema = monthFieldsSchema
+  .extend({ importId: z.string().uuid().toLowerCase() })
+  .superRefine((month, context) => {
+    validateMonth(month, context);
+    const issue = (path: (string | number)[], message: string) =>
+      context.addIssue({ code: z.ZodIssueCode.custom, path, message });
+    const cents = (value: number) => Math.round(Math.abs(value) * 100);
+    const precise = (value: number) =>
+      Number.isSafeInteger(cents(value)) && Math.abs(value) === cents(value) / 100;
+    const values = [
+      ...Object.values(month.summary),
+      ...month.categories.map((item) => item.total),
+      ...month.incomeSources.map((item) => item.total),
+      ...month.transactions.map((item) => item.amount),
+      ...(month.importMetadata?.ignoredTransfers ?? []).map((item) => item.amount),
+    ];
+    if (!values.every(precise))
+      issue(['summary'], 'Valores devem ter no maximo duas casas decimais e centavos seguros');
+    if (month.importMetadata?.detailCoverage !== 'complete')
+      issue(
+        ['importMetadata', 'detailCoverage'],
+        'O lote exige detalhamento completo dos valores enviados',
+      );
+    if (!month.transactions.length) issue(['transactions'], 'Lote deve conter lancamentos');
+    if (month.summary.loansLentTotal || month.summary.loanRepaymentsTotal)
+      issue(
+        ['summary'],
+        'Principal bancario deve ser detalhado como gasto ou renda com loanMovementId, nao em agregados legados',
+      );
+    const totals = { income: 0, expense: 0, saving: 0, redemption: 0 };
+    const details = { income: new Map<string, number>(), expense: new Map<string, number>() };
+    for (const [index, item] of month.transactions.entries()) {
+      if (!item.bankId || !item.bankLabel || !item.accountId)
+        issue(
+          ['transactions', index, 'accountId'],
+          'Lote exige banco e identificador opaco da conta em cada lancamento',
+        );
+      if (!item.date.startsWith(`${month.id}-`))
+        issue(['transactions', index, 'date'], 'Lancamento fora do mes do lote');
+      totals[item.type] += cents(item.amount);
+      if (item.type === 'income' || item.type === 'expense') {
+        const list = item.type === 'income' ? month.incomeSources : month.categories;
+        if (!list.some((entry) => entry.id === item.categoryId))
+          issue(
+            ['transactions', index, 'categoryId'],
+            'Tipo exige categoria ou fonte correspondente',
+          );
+        const detail = details[item.type];
+        detail.set(item.categoryId, (detail.get(item.categoryId) ?? 0) + cents(item.amount));
+      }
+    }
+    for (const [type, expected] of [
+      ['income', month.summary.incomeTotal],
+      ['expense', month.summary.expenseTotal],
+      ['saving', month.summary.savedApplied],
+      ['redemption', month.summary.savedRedeemed],
+    ] as const) {
+      if (!Number.isSafeInteger(totals[type]) || totals[type] !== cents(expected))
+        issue(['summary'], `Detalhamento de ${type} nao fecha com o resumo do lote`);
+    }
+    for (const [type, list] of [
+      ['income', month.incomeSources],
+      ['expense', month.categories],
+    ] as const) {
+      for (const item of list)
+        if ((details[type].get(item.id) ?? 0) !== cents(item.total))
+          issue(
+            [type === 'income' ? 'incomeSources' : 'categories'],
+            'Detalhamento deve fechar exatamente com cada categoria ou fonte',
+          );
+    }
+    if (
+      cents(month.summary.savedNet) !== totals.saving - totals.redemption ||
+      cents(month.summary.statementIncomeTotal) !== totals.income + totals.redemption ||
+      cents(month.summary.statementExpenseTotal) !== totals.expense + totals.saving
+    )
+      issue(['summary'], 'Totais do lote devem fechar exatamente em centavos');
+  });
+export type MonthBatchImport = z.infer<typeof monthBatchImportSchema>;
 export const monthSchema = monthFieldsSchema
   .extend({ audit: monthAuditSchema.optional() })
   .superRefine(validateMonth);
@@ -275,6 +369,9 @@ export const monthSchema = monthFieldsSchema
 export const monthImportResponseSchema = z.object({
   month: monthSchema,
   imported: z.boolean(),
+  importId: z.string().uuid(),
+  addedTransactions: z.number().int().nonnegative(),
+  duplicateTransactions: z.number().int().nonnegative(),
 });
 
 export type Summary = z.infer<typeof summarySchema>;

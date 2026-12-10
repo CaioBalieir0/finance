@@ -30,6 +30,8 @@ export function createMonthExport(months: Month[], allMonths: boolean) {
         'amount',
         'bankId',
         'bankLabel',
+        'accountId',
+        'sourceId',
         'loanMovementId',
       ]),
     ),

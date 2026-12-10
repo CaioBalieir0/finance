@@ -2,6 +2,7 @@ import type {
   Category,
   ImportMetadata,
   IncomeSource,
+  MonthBatchImport,
   Summary,
   Transaction,
 } from '@finance/contracts';
@@ -30,6 +31,20 @@ export const months = pgTable('months', {
   importMetadata: jsonb('import_metadata').$type<ImportMetadata>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const monthImports = pgTable(
+  'month_imports',
+  {
+    id: uuid('id').primaryKey(),
+    monthId: text('month_id')
+      .notNull()
+      .references(() => months.id),
+    fingerprint: text('fingerprint').notNull(),
+    payload: jsonb('payload').$type<MonthBatchImport>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({ monthIndex: index('month_imports_month_id_idx').on(table.monthId) }),
+);
 
 export const people = pgTable(
   'people',

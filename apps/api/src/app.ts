@@ -1,5 +1,3 @@
-import { monthImportSchema } from '@finance/contracts';
-import { zValidator } from '@hono/zod-validator';
 import { Scalar } from '@scalar/hono-api-reference';
 import { desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -9,12 +7,9 @@ import { db, pool } from './db';
 import { auditedMonth } from './finance';
 import { createLoanService } from './loans';
 import { createLoanRouter } from './loans-router';
-import {
-  getMonthDocumentation,
-  healthDocumentation,
-  importMonthDocumentation,
-  listMonthsDocumentation,
-} from './openapi';
+import { createMonthImportRouter } from './month-import-router';
+import { createMonthImportService } from './month-import-service';
+import { getMonthDocumentation, healthDocumentation, listMonthsDocumentation } from './openapi';
 import { months } from './schema';
 
 const app = new Hono();
@@ -22,6 +17,7 @@ const corsOrigin = process.env.CORS_ORIGIN ?? 'http://localhost:5173';
 
 app.use('*', cors({ origin: corsOrigin }));
 app.route('/', createLoanRouter(createLoanService(pool)));
+app.route('/', createMonthImportRouter(createMonthImportService(pool)));
 
 app.get('/api/health', healthDocumentation, (context) => context.json({ status: 'ok' }));
 
@@ -42,32 +38,6 @@ app.get('/api/months/:id', getMonthDocumentation, async (context) => {
 
   return context.json(auditedMonth(row));
 });
-
-app.post(
-  '/api/months/import',
-  importMonthDocumentation,
-  zValidator('json', monthImportSchema),
-  async (context) => {
-    const { audit, ...month } = auditedMonth(context.req.valid('json'));
-    await db
-      .insert(months)
-      .values(month)
-      .onConflictDoUpdate({
-        target: months.id,
-        set: {
-          label: month.label,
-          currency: month.currency,
-          summary: month.summary,
-          categories: month.categories,
-          incomeSources: month.incomeSources,
-          transactions: month.transactions,
-          importMetadata: month.importMetadata,
-        },
-      });
-
-    return context.json({ month: { ...month, audit }, imported: true }, 201);
-  },
-);
 
 app.get(
   '/api/openapi.json',
