@@ -24,7 +24,7 @@ export const summarySchema = z.object({
   expenseTotal: nonNegativeMoney,
   savedApplied: nonNegativeMoney,
   savedRedeemed: nonNegativeMoney,
-  savedNet: nonNegativeMoney,
+  savedNet: money,
   statementIncomeTotal: nonNegativeMoney,
   statementExpenseTotal: nonNegativeMoney,
   loansLentTotal: nonNegativeMoney.optional(),
@@ -355,7 +355,7 @@ export const monthBatchImportSchema = monthFieldsSchema
           );
     }
     if (
-      cents(month.summary.savedNet) !== totals.saving - totals.redemption ||
+      Math.round(month.summary.savedNet * 100) !== totals.saving - totals.redemption ||
       cents(month.summary.statementIncomeTotal) !== totals.income + totals.redemption ||
       cents(month.summary.statementExpenseTotal) !== totals.expense + totals.saving
     )

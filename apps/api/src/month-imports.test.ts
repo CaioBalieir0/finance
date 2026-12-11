@@ -1,4 +1,9 @@
-import { type Month, monthBatchImportSchema } from '@finance/contracts';
+import {
+  type Month,
+  type MonthBatchImport,
+  monthBatchImportSchema,
+  monthSchema,
+} from '@finance/contracts';
 import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { createMonthImportRouter } from './month-import-router';
@@ -44,6 +49,110 @@ function batch(
     importMetadata: { detailCoverage: 'complete' as const },
   };
 }
+
+function savingsBatch(applied: number, redeemed: number, source = 'reserva'): MonthBatchImport {
+  return {
+    ...batch(),
+    summary: {
+      incomeTotal: 0,
+      expenseTotal: 0,
+      savedApplied: applied,
+      savedRedeemed: redeemed,
+      savedNet: (Math.round(applied * 100) - Math.round(redeemed * 100)) / 100,
+      statementIncomeTotal: redeemed,
+      statementExpenseTotal: applied,
+    },
+    categories: [{ id: 'compras', label: 'Compras', total: 0 }],
+    transactions: [
+      ...(applied
+        ? [
+            {
+              ...movement,
+              description: `Reserva ${source}`,
+              sourceId: `${source}-aplicacao`,
+              type: 'saving' as const,
+              amount: -applied,
+            },
+          ]
+        : []),
+      ...(redeemed
+        ? [
+            {
+              ...movement,
+              description: `Reserva ${source}`,
+              sourceId: `${source}-resgate`,
+              type: 'redemption' as const,
+              amount: redeemed,
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+describe('guardado liquido com sinal', () => {
+  it.each([
+    [0, 0.01],
+    [0, 20],
+    [5, 20],
+  ])('aceita leitura e escrita de aplicacoes %s e resgates %s', (applied, redeemed) => {
+    const input = savingsBatch(applied, redeemed);
+    expect(monthSchema.parse(input).summary.savedNet).toBe(input.summary.savedNet);
+    expect(monthBatchImportSchema.parse(input).summary.savedNet).toBe(input.summary.savedNet);
+  });
+
+  it('continua rejeitando liquido incorreto, componentes negativos e centavos fracionarios', () => {
+    const input = savingsBatch(0, 20);
+    for (const summary of [
+      { ...input.summary, savedNet: 20 },
+      { ...input.summary, savedApplied: -1 },
+      { ...input.summary, savedRedeemed: -1 },
+      { ...input.summary, savedNet: -20.001 },
+      { ...input.summary, savedNet: Number.NEGATIVE_INFINITY },
+    ]) {
+      expect(monthBatchImportSchema.safeParse({ ...input, summary }).success).toBe(false);
+    }
+  });
+
+  it.each([
+    [0, 0.01],
+    [0, 20],
+    [5, 20],
+  ])('consolida primeiro lote com liquido negativo: %s e %s', (applied, redeemed) => {
+    const input = savingsBatch(applied, redeemed);
+    const before = structuredClone(input);
+    const result = mergeMonthBatch(undefined, input);
+    expect(result.month.summary).toEqual(input.summary);
+    expect(result.month.audit?.status).toBe('ok');
+    expect(input).toEqual(before);
+    const replay = mergeMonthBatch(result.month, input);
+    expect(replay).toMatchObject({
+      addedTransactions: 0,
+      duplicateTransactions: input.transactions.length,
+    });
+    expect(replay.month.summary).toEqual(input.summary);
+  });
+
+  it('preserva sinais ao passar de positivo a negativo e voltar a zero e positivo', () => {
+    const first = mergeMonthBatch(undefined, savingsBatch(10, 0, 'primeiro')).month;
+    const before = structuredClone(first);
+    const negative = mergeMonthBatch(first, savingsBatch(0, 20, 'segundo')).month;
+    expect(negative.summary.savedNet).toBe(-10);
+    expect(first).toEqual(before);
+    const zero = mergeMonthBatch(negative, savingsBatch(10, 0, 'terceiro')).month;
+    expect(zero.summary.savedNet).toBe(0);
+    const positive = mergeMonthBatch(zero, savingsBatch(5, 0, 'quarto')).month;
+    expect(positive.summary.savedNet).toBe(5);
+    expect(positive.audit?.status).toBe('ok');
+  });
+
+  it('aceita lote negativo mesmo quando o consolidado permanece positivo', () => {
+    const first = mergeMonthBatch(undefined, savingsBatch(20, 0, 'primeiro')).month;
+    const result = mergeMonthBatch(first, savingsBatch(0, 5, 'segundo'));
+    expect(result.month.summary.savedNet).toBe(15);
+    expect(result.month.audit?.status).toBe('ok');
+  });
+});
 
 describe('contrato de lotes mensais', () => {
   it('exige importId e conta/banco, mas permite ausencia do ID original', () => {
@@ -374,6 +483,32 @@ describe('persistencia e rota de lotes', () => {
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ imported: false, importId });
+  });
+
+  it('rota aceita resgate liquido negativo e preserva o valor na resposta e no replay', async () => {
+    const input = savingsBatch(0, 20);
+    const { service, statements } = database([[], [], [], []]);
+    const app = createMonthImportRouter(service);
+    const response = await app.request('/api/months/import', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    expect(response.status).toBe(201);
+    const result = await response.json();
+    expect(result).toMatchObject({ imported: true, month: { summary: { savedNet: -20 } } });
+    expect(monthSchema.parse(result.month).audit?.status).toBe('ok');
+    expect(statements.at(-1)).toBe('COMMIT');
+    const replay = database([
+      [{ fingerprint: batchFingerprint(input), monthId: input.id }],
+      [result.month],
+    ]);
+    expect(await replay.service.importBatch(input)).toMatchObject({
+      imported: false,
+      addedTransactions: 0,
+      month: { summary: { savedNet: -20 } },
+    });
+    expect(replay.statements.some((sql) => /^(INSERT|UPDATE)/.test(sql))).toBe(false);
   });
 
   it('rota retorna 400 sem importId e 409 para conflito de lote', async () => {

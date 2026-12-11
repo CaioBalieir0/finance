@@ -28,7 +28,7 @@ export function mergeMonthBatch(existing: Month | undefined, input: unknown) {
   const cents = (value: number) => Math.round(Math.abs(value) * 100);
   const reais = (value: number) => {
     const amount = value / 100;
-    if (!Number.isSafeInteger(value) || cents(amount) !== value)
+    if (!Number.isSafeInteger(value) || Math.round(amount * 100) !== value)
       throw new MonthImportError('Total fora dos limites de representacao exata em centavos.');
     return amount;
   };
@@ -177,8 +177,7 @@ export function mergeMonthBatch(existing: Month | undefined, input: unknown) {
   if (
     !Object.values(totals).every(Number.isSafeInteger) ||
     !Number.isSafeInteger(totals.income + totals.redemption) ||
-    !Number.isSafeInteger(totals.expense + totals.saving) ||
-    totals.saving < totals.redemption
+    !Number.isSafeInteger(totals.expense + totals.saving)
   )
     throw new MonthImportError('Totais consolidados fora dos limites do contrato.');
   const metadata = {
