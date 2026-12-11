@@ -103,7 +103,6 @@ export function createLoanRouter(service: LoanService) {
     if (error instanceof HTTPException && error.status === 400)
       return context.json({ message: 'JSON invalido.' }, 400);
     if (error instanceof z.ZodError) return context.json({ success: false, error }, 400);
-    console.error(error);
     return context.json({ message: 'Nao foi possivel acessar os emprestimos.' }, 500);
   });
   return router;

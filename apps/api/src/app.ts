@@ -7,6 +7,7 @@ import { db, pool } from './db';
 import { auditedMonth } from './finance';
 import { createLoanService } from './loans';
 import { createLoanRouter } from './loans-router';
+import { requestLogger } from './logger';
 import { createMonthImportRouter } from './month-import-router';
 import { createMonthImportService } from './month-import-service';
 import { getMonthDocumentation, healthDocumentation, listMonthsDocumentation } from './openapi';
@@ -15,7 +16,8 @@ import { months } from './schema';
 const app = new Hono();
 const corsOrigin = process.env.CORS_ORIGIN ?? 'http://localhost:5173';
 
-app.use('*', cors({ origin: corsOrigin }));
+app.use('*', requestLogger());
+app.use('*', cors({ origin: corsOrigin, exposeHeaders: ['X-Request-Id'] }));
 app.route('/', createLoanRouter(createLoanService(pool)));
 app.route('/', createMonthImportRouter(createMonthImportService(pool)));
 
@@ -64,8 +66,7 @@ app.get(
   }),
 );
 
-app.onError((error, context) => {
-  console.error(error);
+app.onError((_error, context) => {
   return context.json({ message: 'Não foi possível acessar os dados financeiros.' }, 500);
 });
 

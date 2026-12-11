@@ -22,6 +22,7 @@ services:
     environment:
       DATABASE_URL: postgres://finance:finance@postgres:5432/finance
       API_PORT: 3333
+      LOG_LEVEL: ${LOG_LEVEL:-info}
       CORS_ORIGIN: http://100.71.86.6:4173
     depends_on:
       postgres:

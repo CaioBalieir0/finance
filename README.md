@@ -30,6 +30,37 @@ docker compose up --build
 
 Nesse modo, use o endereço publicado em `docker-compose.yml`: na configuração atual, painel em `http://100.71.86.6:4173` e API em `http://100.71.86.6:3333`. O container da API executa as migrações antes de iniciar, incluindo `0001_loans.sql`; no desenvolvimento local, rode `pnpm db:migrate` antes de usar empréstimos. As migrações adicionam o ledger sem reimportar meses existentes. Preserve a configuração pessoal de rede do Compose; os endereços `localhost` deste README são do desenvolvimento fora dos containers.
 
+## Logs da API
+
+A API usa Pino com middleware proprio do Hono e emite logs JSON na saida padrao,
+sem arquivos locais ou envio a terceiros. Para acompanhar no Docker:
+
+```bash
+docker compose logs -f api
+```
+
+Em desenvolvimento, `pnpm dev` (ou `pnpm --filter @finance/api dev`) formata a
+saida com `pino-pretty`: cores por nivel, data/hora local legivel e campos da
+requisicao organizados. O formatador e uma dependencia somente de desenvolvimento
+e e ativado pelo script `dev`, sem configuracao adicional. `start`, migracoes e
+Docker continuam emitindo JSON, sem cores; as protecoes de dados sao as mesmas.
+
+Cada requisicao gera uma entrada com `requestId`, `method`, `route`, `status` e
+`durationMs`. O ID e gerado pelo servidor e devolvido no header `X-Request-Id`.
+Respostas 2xx/3xx usam `info`, 4xx usam `warn` e 5xx usam `error`. Erros inesperados
+incluem os frames da stack na mesma entrada, sem duplicar o log. Inicializacao,
+falhas do servidor e resultado das migracoes tambem sao registrados.
+
+Bodies, query strings, headers e valores dos parametros de rota nao sao registrados.
+Rotas desconhecidas aparecem como `unmatched`. Mensagens brutas, causas e detalhes
+de erros sao omitidos porque podem conter SQL, credenciais e dados financeiros;
+os frames da stack permanecem disponiveis para diagnostico.
+
+O nivel padrao e `info`. Configure `LOG_LEVEL` no ambiente local ou no `.env` lido
+pelo Docker Compose (`trace`, `debug`, `info`, `warn`, `error`, `fatal` ou `silent`).
+Depois de alterar o nivel, recrie o container da API com `docker compose up -d api`.
+Nao ha alteracoes no logging do frontend.
+
 ## Documentação da API
 
 Com a API em execução, acesse:
