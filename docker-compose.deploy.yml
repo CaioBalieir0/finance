@@ -5,6 +5,8 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     command: ["postgres", "-p", "${POSTGRES_PORT:?Set POSTGRES_PORT}"]
+    ports:
+      - "127.0.0.1:5433:${POSTGRES_PORT:?Set POSTGRES_PORT}"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
