@@ -44,7 +44,12 @@ jobs:
         run: pnpm --filter @finance/web typecheck
 
       - name: Test
-        run: pnpm test
+        id: test
+        run: pnpm --filter @finance/api exec vitest run --coverage
+
+      - name: Test and coverage dashboard
+        if: always() && steps.test.outcome != 'skipped'
+        run: node .github/scripts/test-dashboard.mjs
 
       - name: Build
         run: pnpm build
