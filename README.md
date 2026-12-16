@@ -196,7 +196,8 @@ Each batch includes a stable UUID `importId`, month `id` (`YYYY-MM`), `label`, `
 
 - Summaries, categories, and sources describe **only the transactions in that batch**, not the accumulated month. Detail must reconcile exactly in cents; BRL values allow at most two decimal places.
 - Multiple batches can extend the same month. Accepted imports append new movements without replacing existing content.
-- Transactions require `bankId`, `bankLabel`, and an opaque, stable `accountId`. Never use an actual account number as the identifier.
+- Bank transactions require `bankId`, `bankLabel`, and an opaque, stable `accountId`. Never use an actual account number as the identifier. Existing bank payloads omit `origin` and remain compatible.
+- Cash income and expenses use `origin: "cash"` and a stable internal UUID `cashMovementId`, without a bank, account, or bank `sourceId`. See [Cash Income and Expenses](#cash-income-and-expenses).
 - Use `sourceId` only when the bank supplies an original movement identifier. Do not invent one from a row number or a hash of date, description, and amount.
 - `income` movements reference an income source; `expense` movements reference a category. Transaction dates must belong to the batch month.
 - New batches require zero legacy `loansLentTotal` and `loanRepaymentsTotal` aggregates. Represent bank principal as detailed income or expenses linked to the ledger instead.
@@ -210,11 +211,59 @@ Each batch includes a stable UUID `importId`, month `id` (`YYYY-MM`), `label`, `
 | Same `importId` with different content                                         | `409 Conflict`.                                       |
 | Known `bankId + accountId + sourceId` with identical data                      | Movement is not counted again.                        |
 | Same source identity with changed financial data, classification, or loan link | `409 Conflict`.                                       |
+| Same `cashMovementId` and identical movement in another batch                  | Movement is not counted again.                        |
+| Same `cashMovementId` with changed data or in another month                    | `409 Conflict`.                                       |
+| Distinct cash UUIDs with the same date, description, and value                 | Both legitimate operations are preserved.             |
 | Ambiguous overlap without reliable original identifiers                        | `409`, requiring explicit reconciliation.             |
 
 After a timeout, retry with the **same UUID and approved payload**. Do not create another ID to bypass a conflict. Object property order does not affect replay matching; array order does.
 
 The month update and accepted batch record are committed in one transaction, with per-month locking to protect concurrent imports. The endpoint does not edit or replace existing movements. Historical incomplete or inconsistent months may need explicit reconciliation before they can accept new batches.
+
+### Cash Income and Expenses
+
+Use the same **`POST /api/months/import`** endpoint and complete batch contract for
+cash, bank, or mixed transactions. The [cash example](docs/month-cash-import.example.json)
+contains fictitious income and expense data; never send it as real financial data.
+
+Each cash movement requires its actual date, description, category/source reference,
+signed BRL amount, `origin: "cash"`, and `cashMovementId`. Generate that internal
+UUID once and keep it with the approved movement for retries and overlapping batches.
+It is distinct from the batch `importId`, the loan link `loanMovementId`, and the
+original bank `sourceId`; it must not be reused for another event or month. Cash
+does not accept known `bankId`/`bankLabel`, `accountId`, or `sourceId`. Missing bank
+information in historical documents is **not** automatically interpreted as cash.
+
+- Cash `expense` has a negative amount and references `categories`; it increases
+  `expenseTotal` and that category's total, without increasing `statementExpenseTotal`.
+- Cash `income` has a positive amount and references `incomeSources`; it increases
+  `incomeTotal` and that source's total, without increasing `statementIncomeTotal`.
+- Cash does not accept `saving` or `redemption`. All other validations, including
+  complete detail, dates, exact cents, and negative `savedNet`, remain in force.
+- The interface's **Origem** column/filter and table exports show **Dinheiro**.
+  JSON exports retain both `origin` and `cashMovementId`. Audit exposes `cashIncome`
+  and `cashExpense` as subtotals already included in income/expense, not extra amounts.
+
+For new batches, reconcile integer cents using:
+
+```text
+incomeTotal = all income, including cash = income sources
+expenseTotal = all expenses, including cash = categories
+statementIncomeTotal = incomeTotal - cash income + savedRedeemed
+statementExpenseTotal = expenseTotal - cash expenses + savedApplied
+savedNet = savedApplied - savedRedeemed
+```
+
+For historical documents only, add `loanRepaymentsTotal` to statement income and
+`loansLentTotal` to statement expenses, as before. No data migration is needed:
+the new fields use existing JSONB persistence, without rewriting historical months
+or import fingerprints. A cash-only supplement sends only its new movements and
+totals; it does not require reimporting the month's bank statements.
+
+Loan repayments already recorded in the ledger continue to appear in dashboard
+income without increasing bank statement totals. If a cash repayment is also
+included in a monthly batch, its `loanMovementId` must identify that repayment
+to prevent double counting; `cashMovementId` alone does not link the ledger.
 
 ### Metadata and Audit
 
@@ -299,7 +348,7 @@ pnpm test
 pnpm build
 ```
 
-The default tests cover financial contracts, cent arithmetic, audits, loans, incremental imports, overlapping statements, idempotent retries, and conflicts. They do not require Docker, a browser, or access to your personal database.
+The default tests cover financial contracts, cent arithmetic, audits, loans, incremental imports, overlapping statements, idempotent retries, and conflicts. Essential cross-package tests in `apps/api/tests` also cover cash origins and loan composition. They do not require Docker, a browser, or access to your personal database.
 
 ### PostgreSQL Integration Tests
 
@@ -311,7 +360,7 @@ MONTH_IMPORT_TEST_DATABASE_URL=postgres://finance:finance@localhost:5432/finance
 
 > Create a separate disposable database first. Its name must end in **`_test`**. The suite applies migrations and clears `months` and `month_imports` between tests. Never point this variable at your personal or production database.
 
-Integration tests cover concurrency, database constraints, rollback, and HTTP replay behavior. The frontend currently has no automated test suite; verify UI flows manually alongside lint, type checking, and builds.
+Integration tests exercise the application routes against the isolated database, covering persistence/GET, bank plus cash, concurrent imports, globally stable cash UUIDs, database constraints, rollback, and HTTP replay behavior. Pure frontend read-model functions have cross-package tests; rendered UI flows still require manual verification alongside lint, type checking, and builds.
 
 GitHub Actions runs lint, frontend type checking, API tests, and builds on pushes and pull requests, using `.env.example` as its non-secret configuration. API and contracts builds also check their TypeScript types. Real-database import tests require the explicit environment variable above; they are not enabled by the current CI workflow.
 

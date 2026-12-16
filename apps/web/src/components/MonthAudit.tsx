@@ -72,6 +72,11 @@ export function MonthAudit({ month }: { month: Month }) {
               </dl>
             </div>
             <p>
+              <strong>Dinheiro incluído nos totais acima, fora do extrato bancário:</strong>{' '}
+              entradas {formatCurrency(audit.transactionTotals.cashIncome ?? 0)} · gastos{' '}
+              {formatCurrency(audit.transactionTotals.cashExpense ?? 0)}.
+            </p>
+            <p>
               <strong>Sem categoria:</strong> {audit.uncategorized.count} lançamentos · total
               absoluto: {formatCurrency(audit.uncategorized.total)} · total com sinal:{' '}
               {formatCurrency(audit.uncategorized.signedTotal)}

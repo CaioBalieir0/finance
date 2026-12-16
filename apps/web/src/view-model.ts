@@ -20,23 +20,27 @@ export const emptyFilters: Filters = {
 };
 
 export function bankValue(transaction: Transaction): string {
+  if (transaction.origin === 'cash') return 'cash';
   return transaction.bankId == null ? 'missing' : `bank:${transaction.bankId}`;
 }
 
 export function bankLabel(transaction: Transaction): string {
+  if (transaction.origin === 'cash') return 'Dinheiro';
   return transaction.bankId == null ? 'Não informado' : transaction.bankLabel || transaction.bankId;
 }
 
 export function bankOptions(rows: TransactionRow[]): { value: string; label: string }[] {
   const banks = new Map(
-    rows.filter((row) => row.bankId != null).map((row) => [bankValue(row), bankLabel(row)]),
+    rows
+      .filter((row) => row.bankId != null || row.origin === 'cash')
+      .map((row) => [bankValue(row), bankLabel(row)]),
   );
   return [
-    { value: 'all', label: 'Todos os bancos' },
+    { value: 'all', label: 'Todas as origens' },
     ...[...banks]
       .map(([value, label]) => ({ value, label }))
       .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR')),
-    ...(rows.some((row) => row.bankId == null)
+    ...(rows.some((row) => row.bankId == null && row.origin !== 'cash')
       ? [{ value: 'missing', label: 'Não informado' }]
       : []),
   ];

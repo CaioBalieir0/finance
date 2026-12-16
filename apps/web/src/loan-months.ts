@@ -32,6 +32,7 @@ export function composeLoanMonths(
         categoryId: repaymentSource.id,
         type: 'income' as const,
         amount: payment.amountCents / 100,
+        ...(payment.method === 'cash' ? { origin: 'cash' as const } : {}),
         bank: payment.method !== 'cash',
       })),
     ];

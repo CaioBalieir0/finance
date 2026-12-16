@@ -59,7 +59,7 @@ export function TransactionsTable({
     {
       id: 'bank',
       accessorFn: bankLabel,
-      header: 'Banco',
+      header: 'Origem',
       sortingFn: (a, b) => bankLabel(a.original).localeCompare(bankLabel(b.original), 'pt-BR'),
       cell: ({ getValue }) => <span className="text-sm text-[#52635a]">{getValue<string>()}</span>,
     },
@@ -114,7 +114,7 @@ export function TransactionsTable({
             { label: 'Data' },
             { label: 'Descrição' },
             { label: 'Categoria' },
-            { label: 'Banco' },
+            { label: 'Origem' },
             { label: 'Tipo' },
             { label: 'Valor', format: 'currency' },
           ],

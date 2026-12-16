@@ -115,7 +115,7 @@ export default function App() {
             </h1>
           </div>
           <span className="text-sm text-[#52635a]">
-            Extratos + empréstimos e devoluções, inclusive em dinheiro
+            Banco e dinheiro + empréstimos e devoluções
           </span>
         </div>
 
@@ -184,7 +184,7 @@ export default function App() {
           category={categoryFilter}
           onCategoryChange={setCategoryFilter}
           exportAction={
-            <Tooltip title="Baixar JSON · Extratos originais, sem filtros da tabela">
+            <Tooltip title="Baixar JSON · Documentos importados, sem filtros da tabela">
               <span>
                 <IconButton
                   aria-label="Baixar JSON"
@@ -218,13 +218,13 @@ function SummaryGrid({ month, monthCount }: { month: Month; monthCount?: number 
       label: 'Ganhos',
       value: month.summary.incomeTotal,
       tone: 'mint',
-      note: 'inclui devoluções de empréstimos, inclusive em dinheiro; sem resgates',
+      note: 'banco e dinheiro, incluindo devoluções de empréstimos; sem resgates',
     },
     {
       label: 'Gastos',
       value: month.summary.expenseTotal,
       tone: 'coral',
-      note: 'inclui empréstimos concedidos; sem aplicações',
+      note: 'banco e dinheiro, incluindo empréstimos concedidos; sem aplicações',
     },
     {
       label: 'Guardado líquido',

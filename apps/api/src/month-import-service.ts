@@ -43,6 +43,28 @@ export function createMonthImportService(pool: Pool) {
             duplicateTransactions: batch.transactions.length,
           };
         }
+        const cashIds = [
+          ...new Set(
+            batch.transactions.flatMap((item) =>
+              item.origin === 'cash' && item.cashMovementId ? [item.cashMovementId] : [],
+            ),
+          ),
+        ].sort();
+        // A cash UUID identifies one event globally. Ordered locks also protect two new months.
+        for (const id of cashIds)
+          await client.query('SELECT pg_advisory_xact_lock(713206, hashtext($1))', [id]);
+        if (cashIds.length) {
+          const conflict = await client.query(
+            `SELECT id FROM months WHERE id <> $1 AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements(transactions) AS movement
+              WHERE movement->>'origin' = 'cash'
+                AND movement->>'cashMovementId' = ANY($2::text[])
+            ) LIMIT 1`,
+            [batch.id, cashIds],
+          );
+          if (conflict.rows.length)
+            throw new MonthImportError('UUID de dinheiro ja utilizado em outro mes.');
+        }
         const result = mergeMonthBatch(current, batch);
         const { audit: _audit, ...month } = result.month;
         await client.query(

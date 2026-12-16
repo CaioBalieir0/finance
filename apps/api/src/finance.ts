@@ -47,6 +47,14 @@ export function computeMonthAudit(month: Month): MonthAudit {
     });
   };
   const summary = month.summary;
+  const cash = { income: 0, expense: 0 };
+  for (const transaction of month.transactions) {
+    if (
+      transaction.origin === 'cash' &&
+      (transaction.type === 'income' || transaction.type === 'expense')
+    )
+      cash[transaction.type] += Math.abs(cents(transaction.amount));
+  }
   check(
     'summary.categories',
     'Gastos oficiais versus categorias',
@@ -67,17 +75,21 @@ export function computeMonthAudit(month: Month): MonthAudit {
   );
   check(
     'summary.statementIncome',
-    'Entradas do extrato: renda, resgates e devolucoes de emprestimos',
+    'Entradas do extrato: ganhos sem dinheiro, resgates e devolucoes legadas',
     cents(summary.statementIncomeTotal),
-    cents(summary.incomeTotal) +
+    cents(summary.incomeTotal) -
+      cash.income +
       cents(summary.savedRedeemed) +
       cents(summary.loanRepaymentsTotal ?? 0),
   );
   check(
     'summary.statementExpense',
-    'Saidas do extrato: gastos, aplicacoes e emprestimos',
+    'Saidas do extrato: gastos sem dinheiro, aplicacoes e emprestimos legados',
     cents(summary.statementExpenseTotal),
-    cents(summary.expenseTotal) + cents(summary.savedApplied) + cents(summary.loansLentTotal ?? 0),
+    cents(summary.expenseTotal) -
+      cash.expense +
+      cents(summary.savedApplied) +
+      cents(summary.loansLentTotal ?? 0),
   );
 
   const totals = { income: 0, expense: 0, saving: 0, redemption: 0 };
@@ -103,20 +115,23 @@ export function computeMonthAudit(month: Month): MonthAudit {
       uncategorizedTotal += Math.abs(signed);
       uncategorizedSigned += signed;
     }
-    if (transaction.bankId == null) unknownBanks++;
+    if (transaction.bankId == null && transaction.origin !== 'cash') unknownBanks++;
     if (!transaction.date.startsWith(`${month.id}-`)) outsideMonth++;
-    const key = JSON.stringify([
-      transaction.date,
-      transaction.description
-        .normalize('NFKC')
-        .trim()
-        .replace(/\s+/g, ' ')
-        .toLocaleLowerCase('pt-BR'),
-      signed,
-      transaction.type,
-      transaction.categoryId,
-      transaction.bankId ?? null,
-    ]);
+    const key =
+      transaction.origin === 'cash'
+        ? JSON.stringify(['cash', transaction.cashMovementId])
+        : JSON.stringify([
+            transaction.date,
+            transaction.description
+              .normalize('NFKC')
+              .trim()
+              .replace(/\s+/g, ' ')
+              .toLocaleLowerCase('pt-BR'),
+            signed,
+            transaction.type,
+            transaction.categoryId,
+            transaction.bankId ?? null,
+          ]);
     const indexes = duplicateGroups.get(key) ?? [];
     indexes.push(index);
     duplicateGroups.set(key, indexes);
@@ -203,6 +218,8 @@ export function computeMonthAudit(month: Month): MonthAudit {
       expense: totals.expense / 100,
       saving: totals.saving / 100,
       redemption: totals.redemption / 100,
+      cashIncome: cash.income / 100,
+      cashExpense: cash.expense / 100,
     },
     warnings,
   };

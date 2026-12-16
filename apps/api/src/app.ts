@@ -48,9 +48,9 @@ app.get(
     documentation: {
       info: {
         title: 'Minhas financas API',
-        version: '1.0.0',
+        version: '1.1.0',
         description:
-          'API local e pessoal, sem autenticacao. Documentos mensais importados em reais (BRL); ledger de emprestimos em centavos. O painel compoe gastos e ganhos mensais com o ledger, inclusive dinheiro, sem modificar os documentos. loanMovementId vincula um lancamento ja contabilizado ao emprestimo ou devolucao para evitar soma duplicada.',
+          'API pessoal, sem autenticacao. Documentos mensais em reais (BRL) aceitam banco e dinheiro (origin cash, cashMovementId), distinguindo ganhos/gastos dos totais bancarios statement*. Ledger de emprestimos em centavos. O painel compoe gastos e ganhos mensais com o ledger, inclusive dinheiro, sem modificar os documentos. loanMovementId vincula um lancamento ja contabilizado ao emprestimo ou devolucao para evitar soma duplicada.',
       },
     },
     exclude: ['/api/docs', '/api/openapi.json'],

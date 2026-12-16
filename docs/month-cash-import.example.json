@@ -1,0 +1,38 @@
+{
+  "importId": "00000000-0000-4000-8000-000000000101",
+  "id": "2026-01",
+  "label": "Janeiro de 2026",
+  "currency": "BRL",
+  "summary": {
+    "incomeTotal": 40,
+    "expenseTotal": 12.34,
+    "savedApplied": 0,
+    "savedRedeemed": 0,
+    "savedNet": 0,
+    "statementIncomeTotal": 0,
+    "statementExpenseTotal": 0
+  },
+  "categories": [{ "id": "alimentacao", "label": "Alimentacao", "total": 12.34 }],
+  "incomeSources": [{ "id": "trabalho", "label": "Trabalho", "total": 40 }],
+  "transactions": [
+    {
+      "date": "2026-01-10",
+      "description": "Lanche em dinheiro (exemplo ficticio)",
+      "categoryId": "alimentacao",
+      "type": "expense",
+      "amount": -12.34,
+      "origin": "cash",
+      "cashMovementId": "00000000-0000-4000-8000-000000000102"
+    },
+    {
+      "date": "2026-01-11",
+      "description": "Trabalho recebido em dinheiro (exemplo ficticio)",
+      "categoryId": "trabalho",
+      "type": "income",
+      "amount": 40,
+      "origin": "cash",
+      "cashMovementId": "00000000-0000-4000-8000-000000000103"
+    }
+  ],
+  "importMetadata": { "detailCoverage": "complete" }
+}

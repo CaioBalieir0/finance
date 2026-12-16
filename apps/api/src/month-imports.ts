@@ -35,9 +35,11 @@ export function mergeMonthBatch(existing: Month | undefined, input: unknown) {
   const normalizedDescription = (value: string) =>
     value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
   const identity = (item: Transaction) =>
-    item.sourceId && item.accountId && item.bankId
-      ? JSON.stringify([item.bankId, item.accountId, item.sourceId])
-      : null;
+    item.origin === 'cash'
+      ? JSON.stringify(['cash', item.cashMovementId])
+      : item.sourceId && item.accountId && item.bankId
+        ? JSON.stringify(['bank', item.bankId, item.accountId, item.sourceId])
+        : null;
   const signature = (item: Transaction) =>
     JSON.stringify([
       item.date,
@@ -49,8 +51,9 @@ export function mergeMonthBatch(existing: Month | undefined, input: unknown) {
     signature(left) === signature(right) &&
     left.categoryId === right.categoryId &&
     (left.loanMovementId ?? null) === (right.loanMovementId ?? null) &&
-    left.bankLabel === right.bankLabel;
+    (left.bankLabel ?? null) === (right.bankLabel ?? null);
   const compatibleOrigin = (left: Transaction, right: Transaction) =>
+    (left.origin === 'cash') === (right.origin === 'cash') &&
     (left.bankId == null || right.bankId == null || left.bankId === right.bankId) &&
     (!left.accountId || !right.accountId || left.accountId === right.accountId);
   const current = existing ? auditedMonth(existing) : undefined;
@@ -174,6 +177,11 @@ export function mergeMonthBatch(existing: Month | undefined, input: unknown) {
       target.total = reais(cents(target.total) + cents(item.amount));
     }
   }
+  const cash = { income: 0, expense: 0 };
+  for (const item of transactions) {
+    if (item.origin === 'cash' && (item.type === 'income' || item.type === 'expense'))
+      cash[item.type] += cents(item.amount);
+  }
   if (
     !Object.values(totals).every(Number.isSafeInteger) ||
     !Number.isSafeInteger(totals.income + totals.redemption) ||
@@ -205,8 +213,8 @@ export function mergeMonthBatch(existing: Month | undefined, input: unknown) {
       savedApplied: reais(totals.saving),
       savedRedeemed: reais(totals.redemption),
       savedNet: reais(totals.saving - totals.redemption),
-      statementIncomeTotal: reais(totals.income + totals.redemption),
-      statementExpenseTotal: reais(totals.expense + totals.saving),
+      statementIncomeTotal: reais(totals.income - cash.income + totals.redemption),
+      statementExpenseTotal: reais(totals.expense - cash.expense + totals.saving),
     },
   });
   if (month.audit?.checks.some((check) => check.difference !== 0))

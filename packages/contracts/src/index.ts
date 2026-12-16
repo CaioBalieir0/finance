@@ -117,6 +117,8 @@ export const monthAuditSchema = z.object({
     expense: nonNegativeMoney,
     saving: nonNegativeMoney,
     redemption: nonNegativeMoney,
+    cashIncome: nonNegativeMoney.optional(),
+    cashExpense: nonNegativeMoney.optional(),
   }),
   warnings: z.array(z.string()),
 });
@@ -131,6 +133,16 @@ export const transactionSchema = z
     categoryId: z.string().min(1),
     type: z.enum(['income', 'expense', 'saving', 'redemption']),
     amount: money,
+    origin: z
+      .literal('cash')
+      .optional()
+      .describe('Dinheiro explicito; omitir para banco ou legado desconhecido'),
+    cashMovementId: z
+      .string()
+      .uuid()
+      .toLowerCase()
+      .optional()
+      .describe('UUID interno estavel obrigatorio em cash; nunca um ID original bancario'),
     loanMovementId: z.string().uuid().toLowerCase().optional(),
     bankId: bankIdSchema.nullable().optional(),
     bankLabel: bankLabelSchema.nullable().optional(),
@@ -148,6 +160,21 @@ export const transactionSchema = z
   .refine((transaction) => !transaction.sourceId || Boolean(transaction.accountId), {
     path: ['sourceId'],
     message: 'ID original exige conta e banco conhecidos',
+  })
+  .superRefine((transaction, context) => {
+    const issue = (path: string, message: string) =>
+      context.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+    if (transaction.origin === 'cash') {
+      if (!transaction.cashMovementId)
+        issue('cashMovementId', 'Dinheiro exige UUID interno estavel, separado do ID bancario');
+      for (const field of ['bankId', 'bankLabel', 'accountId', 'sourceId'] as const)
+        if (transaction[field] != null)
+          issue(field, 'Lancamento em dinheiro nao pode ter banco, conta ou ID original bancario');
+      if (transaction.type !== 'income' && transaction.type !== 'expense')
+        issue('type', 'Dinheiro aceita somente entradas e gastos');
+    } else if (transaction.cashMovementId) {
+      issue('origin', 'UUID de dinheiro exige origem cash explicita');
+    }
   });
 
 const monthFieldsSchema = z.object({
@@ -162,6 +189,14 @@ const monthFieldsSchema = z.object({
 });
 
 function validateMonth(month: z.infer<typeof monthFieldsSchema>, context: z.RefinementCtx) {
+  const cash = { income: 0, expense: 0 };
+  for (const transaction of month.transactions) {
+    if (
+      transaction.origin === 'cash' &&
+      (transaction.type === 'income' || transaction.type === 'expense')
+    )
+      cash[transaction.type] += Math.round(Math.abs(transaction.amount) * 100);
+  }
   const bankLabels = new Map<string, string>();
   const banks = [
     ...month.transactions.map((transaction, index) => ({
@@ -230,7 +265,8 @@ function validateMonth(month: z.infer<typeof monthFieldsSchema>, context: z.Refi
   if (
     Math.abs(
       month.summary.statementIncomeTotal -
-        (month.summary.incomeTotal +
+        (month.summary.incomeTotal -
+          cash.income / 100 +
           month.summary.savedRedeemed +
           (month.summary.loanRepaymentsTotal ?? 0)),
     ) > 0.01
@@ -239,13 +275,14 @@ function validateMonth(month: z.infer<typeof monthFieldsSchema>, context: z.Refi
       code: z.ZodIssueCode.custom,
       path: ['summary', 'statementIncomeTotal'],
       message:
-        'Entradas do extrato devem incluir o resgate e o principal devolvido (loanRepaymentsTotal)',
+        'Entradas do extrato excluem dinheiro e incluem resgates e principal devolvido (loanRepaymentsTotal)',
     });
   }
   if (
     Math.abs(
       month.summary.statementExpenseTotal -
-        (month.summary.expenseTotal +
+        (month.summary.expenseTotal -
+          cash.expense / 100 +
           month.summary.savedApplied +
           (month.summary.loansLentTotal ?? 0)),
     ) > 0.01
@@ -254,7 +291,7 @@ function validateMonth(month: z.infer<typeof monthFieldsSchema>, context: z.Refi
       code: z.ZodIssueCode.custom,
       path: ['summary', 'statementExpenseTotal'],
       message:
-        'Saídas do extrato devem incluir aplicações e o principal emprestado (loansLentTotal)',
+        'Saidas do extrato excluem dinheiro e incluem aplicacoes e principal emprestado (loansLentTotal)',
     });
   }
 
@@ -313,9 +350,10 @@ export const monthBatchImportSchema = monthFieldsSchema
         'Principal bancario deve ser detalhado como gasto ou renda com loanMovementId, nao em agregados legados',
       );
     const totals = { income: 0, expense: 0, saving: 0, redemption: 0 };
+    const cash = { income: 0, expense: 0 };
     const details = { income: new Map<string, number>(), expense: new Map<string, number>() };
     for (const [index, item] of month.transactions.entries()) {
-      if (!item.bankId || !item.bankLabel || !item.accountId)
+      if (item.origin !== 'cash' && (!item.bankId || !item.bankLabel || !item.accountId))
         issue(
           ['transactions', index, 'accountId'],
           'Lote exige banco e identificador opaco da conta em cada lancamento',
@@ -323,6 +361,8 @@ export const monthBatchImportSchema = monthFieldsSchema
       if (!item.date.startsWith(`${month.id}-`))
         issue(['transactions', index, 'date'], 'Lancamento fora do mes do lote');
       totals[item.type] += cents(item.amount);
+      if (item.origin === 'cash' && (item.type === 'income' || item.type === 'expense'))
+        cash[item.type] += cents(item.amount);
       if (item.type === 'income' || item.type === 'expense') {
         const list = item.type === 'income' ? month.incomeSources : month.categories;
         if (!list.some((entry) => entry.id === item.categoryId))
@@ -356,8 +396,9 @@ export const monthBatchImportSchema = monthFieldsSchema
     }
     if (
       Math.round(month.summary.savedNet * 100) !== totals.saving - totals.redemption ||
-      cents(month.summary.statementIncomeTotal) !== totals.income + totals.redemption ||
-      cents(month.summary.statementExpenseTotal) !== totals.expense + totals.saving
+      cents(month.summary.statementIncomeTotal) !==
+        totals.income - cash.income + totals.redemption ||
+      cents(month.summary.statementExpenseTotal) !== totals.expense - cash.expense + totals.saving
     )
       issue(['summary'], 'Totais do lote devem fechar exatamente em centavos');
   });

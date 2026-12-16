@@ -63,14 +63,14 @@ export function TransactionsSection({
         </TextField>
         <TextField
           select
-          label="Banco"
+          label="Origem"
           size="small"
           value={filters.bank}
           onChange={(event) => setFilters({ ...filters, bank: event.target.value })}
           SelectProps={{ native: true }}
           InputLabelProps={{ shrink: true }}
         >
-          <option value="all">Todos os bancos</option>
+          <option value="all">Todas as origens</option>
           {banks
             .filter((bank) => bank.value !== 'all')
             .map((bank) => (
@@ -125,7 +125,7 @@ export function TransactionsSection({
         aria-live="polite"
       >
         <span>
-          mostrando {filtered.length} de {rows.length} lançamentos · Banco:{' '}
+          mostrando {filtered.length} de {rows.length} lançamentos · Origem:{' '}
           {banks.find((bank) => bank.value === filters.bank)?.label ?? 'Não informado'}
         </span>
         <strong>Total filtrado (com sinal): {formatCurrency(total)}</strong>

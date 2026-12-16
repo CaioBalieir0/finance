@@ -59,6 +59,8 @@ describe('auditoria mensal', () => {
       expense: 50,
       saving: 20,
       redemption: 5,
+      cashIncome: 0,
+      cashExpense: 0,
     });
     expect(audit.checks.every((check) => check.difference === 0)).toBe(true);
   });
