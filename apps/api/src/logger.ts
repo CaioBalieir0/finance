@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { MiddlewareHandler } from 'hono';
 import pino, { type DestinationStream, type Logger } from 'pino';
+import { env } from './env';
 
-export function createLogger(
-  level = process.env.LOG_LEVEL ?? 'info',
-  destination?: DestinationStream,
-) {
+export function createLogger(level = env.LOG_LEVEL, destination?: DestinationStream) {
   const options: pino.LoggerOptions = {
     level,
     base: { service: 'finance-api' },

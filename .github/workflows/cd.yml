@@ -1,0 +1,98 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+    steps:
+      - name: Fail if CI did not pass
+        if: github.event.workflow_run.conclusion != 'success'
+        run: exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Check configuration
+        run: |
+          test -n "$DOCKERHUB_NAMESPACE"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push API
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ${{ env.DOCKERHUB_NAMESPACE }}/finance-api:latest
+
+      - name: Build and push web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: true
+          tags: ${{ env.DOCKERHUB_NAMESPACE }}/finance-web:latest
+
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+
+      - name: Update Compose if changed and deploy
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ vars.VPS_PORT || '22' }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          target="$VPS_USER@$VPS_HOST"
+
+          local_hash=$(sha256sum docker-compose.deploy.yml)
+          remote_hash=$(ssh -o StrictHostKeyChecking=yes -p "$VPS_PORT" "$target" \
+            'mkdir -p ~/finance && if test -f ~/finance/docker-compose.deploy.yml; then sha256sum ~/finance/docker-compose.deploy.yml; fi')
+
+          if [ "${local_hash%% *}" != "${remote_hash%% *}" ]; then
+            scp -o StrictHostKeyChecking=yes -P "$VPS_PORT" docker-compose.deploy.yml "$target:finance/docker-compose.deploy.yml.next"
+            ssh -o StrictHostKeyChecking=yes -p "$VPS_PORT" "$target" \
+              'mv ~/finance/docker-compose.deploy.yml.next ~/finance/docker-compose.deploy.yml'
+          fi
+
+          {
+            printf 'export DOCKERHUB_USERNAME=%q DOCKERHUB_TOKEN=%q\n' \
+              "$DOCKERHUB_USERNAME" "$DOCKERHUB_TOKEN"
+            cat <<'REMOTE'
+          set -e
+          cd ~/finance
+          test -f .env
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          docker compose --env-file .env -f docker-compose.deploy.yml pull
+          docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait
+          REMOTE
+          } | ssh -o StrictHostKeyChecking=yes -p "$VPS_PORT" "$target" bash -s

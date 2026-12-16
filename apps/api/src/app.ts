@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { openAPIRouteHandler } from 'hono-openapi';
 import { db, pool } from './db';
+import { env } from './env';
 import { auditedMonth } from './finance';
 import { createLoanService } from './loans';
 import { createLoanRouter } from './loans-router';
@@ -14,7 +15,7 @@ import { getMonthDocumentation, healthDocumentation, listMonthsDocumentation } f
 import { months } from './schema';
 
 const app = new Hono();
-const corsOrigin = process.env.CORS_ORIGIN ?? 'http://localhost:5173';
+const corsOrigin = `http://${env.APP_IP}:${env.WEB_PORT}`;
 
 app.use('*', requestLogger());
 app.use('*', cors({ origin: corsOrigin, exposeHeaders: ['X-Request-Id'] }));

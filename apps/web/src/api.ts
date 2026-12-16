@@ -1,9 +1,7 @@
 import type { Month } from '@finance/contracts';
 
-const apiUrl = import.meta.env.VITE_API_URL ?? '';
-
 async function request<T>(path: string): Promise<T> {
-  const response = await fetch(`${apiUrl}${path}`);
+  const response = await fetch(path);
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { message?: string } | null;
     throw new Error(body?.message ?? 'Não foi possível carregar os dados.');

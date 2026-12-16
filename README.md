@@ -1,100 +1,296 @@
-# Minhas finanças
+# Finance Dashboard
 
-Painel pessoal e local para acompanhar gastos mensais como uma planilha e controlar principal emprestado a pessoas: cada mês tem resumo financeiro, categorias, lançamentos e gráficos; os empréstimos têm histórico independente. O projeto não envia dados para terceiros e não tem login, banco externo ou integração bancária.
+**A self-hosted workspace for personal finances, monthly insights, and loans.**
 
-## Stack
+Finance Dashboard brings spreadsheet-style expense tracking into a web application. Review income, expenses, savings, and transactions by month, explore trends across your history, and keep track of money lent to other people without mixing the loan ledger with imported bank statements.
 
-- Monorepo com pnpm + Turborepo.
-- Frontend: React, Vite, TypeScript, Tailwind, Material UI, MUI X Charts, TanStack Query, TanStack Router e TanStack Table.
-- Backend: Hono em Node.js, Drizzle ORM, PostgreSQL, Zod e Vitest.
-- Contratos Zod e tipos compartilhados em `packages/contracts`.
+Built as a TypeScript monorepo, it runs locally or on your own server with PostgreSQL and Docker. There are no bank integrations, external financial services, or user accounts. Financial data stays in your own infrastructure; table exports are generated in the browser.
 
-## Rodar localmente
+> **Private by design, not protected by authentication.** The application has no login or authorization layer. Run it only on a trusted machine or private network. The production configuration restricts application ports to a Tailscale IP; do not expose them publicly.
 
-Requisitos: Node 22+, pnpm 9+ e Docker.
+## Contents
+
+- [Features](#features)
+- [Technology Stack](#technology-stack)
+- [Architecture](#architecture)
+- [Local Development](#local-development)
+- [Running With Docker](#running-with-docker)
+- [Importing Financial Data](#importing-financial-data)
+- [Financial Model](#financial-model)
+- [API Reference](#api-reference)
+- [Development Commands](#development-commands)
+- [Testing and CI](#testing-and-ci)
+- [Deployment](#deployment)
+- [Logging and Operations](#logging-and-operations)
+
+## Features
+
+| Area                 | What you can do                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| Monthly overview     | Review income, expenses, savings contributions, withdrawals, and category totals.               |
+| Historical insights  | Compare months and explore category breakdowns and financial trends.                            |
+| Transaction explorer | Search, sort, and filter by date, type, category, and bank.                                     |
+| Incremental imports  | Add multiple batches to the same month with validation, provenance, and idempotent retries.     |
+| Reconciliation       | Inspect calculated differences, missing categories, coverage warnings, and possible duplicates. |
+| Personal loans       | Register people, record principal lent and partial repayments, and review outstanding balances. |
+| Exports              | Download tables as Excel, PDF, or CSV, and imported monthly documents as JSON.                  |
+| Responsive interface | Use tables, charts, and navigation on desktop and smaller screens.                              |
+
+The interface currently uses Brazilian Portuguese, BRL amounts, and the `America/Sao_Paulo` calendar for loan confirmations.
+
+## Technology Stack
+
+| Layer                     | Technologies                                                      |
+| ------------------------- | ----------------------------------------------------------------- |
+| Workspace                 | pnpm workspaces, Turborepo, TypeScript                            |
+| Frontend                  | React 18, Vite 6, Tailwind CSS, Material UI, MUI X Charts, Lucide |
+| Application state         | TanStack Query, TanStack Router, TanStack Table                   |
+| Backend                   | Node.js 22, Hono, Zod                                             |
+| Persistence               | PostgreSQL 16, Drizzle ORM, SQL migrations                        |
+| Shared contracts          | Zod schemas and inferred TypeScript types in `@finance/contracts` |
+| API documentation         | OpenAPI, Scalar                                                   |
+| Exports                   | ExcelJS, jsPDF, jsPDF-AutoTable                                   |
+| Quality and observability | Biome, TypeScript, Vitest, Pino                                   |
+| Infrastructure            | Docker Compose, Nginx, GitHub Actions, Docker Hub, Tailscale      |
+
+## Architecture
+
+```text
+Browser
+   |
+   v
+React application (Vite in development / Nginx in production)
+   |
+   | HTTP / JSON
+   v
+Hono API ------ shared Zod contracts ------ React application
+   |
+   | Drizzle ORM
+   v
+PostgreSQL
+   |-- months: imported monthly documents and source metadata
+   |-- month_imports: accepted batches, fingerprints, and payloads
+   `-- people / loans / loan_repayments: independent loan ledger
+```
+
+### Repository Layout
+
+```text
+apps/
+  web/                  React interface, charts, filters, and browser exports
+  api/                  Hono routes, business rules, persistence, and tests
+    drizzle/            Versioned SQL migrations
+packages/
+  contracts/            Shared validation schemas and TypeScript types
+docs/
+  month-import.example.json
+.github/
+  workflows/            CI validation and production delivery
+docker-compose.yml      Local container stack
+docker-compose.deploy.yml
+                        Production stack using published images
+```
+
+### Design Decisions
+
+- **Monthly documents plus relational loans.** Monthly financial data is stored as JSONB to preserve imported summaries and detail. People, loans, and repayments use separate relational tables.
+- **One contract across the stack.** Shared Zod schemas validate API input and provide types for both applications. OpenAPI documentation is derived from schemas and route metadata.
+- **Server state stays separate from UI state.** TanStack Query manages remote data; transaction filters and sorting are local and do not rewrite stored totals.
+- **Loan composition is a read model.** The frontend combines imported months and ledger movements in memory. It does not persist synthetic transactions back into imported documents.
+- **Small, independently deployed services.** Compose runs PostgreSQL, the API, and the frontend separately; Nginx serves the production frontend.
+
+## Local Development
+
+### Prerequisites
+
+- Node.js **22 or later**.
+- pnpm **9.4.0**, as pinned in `package.json`.
+- Docker Engine or Docker Desktop with Docker Compose.
+
+Run the following commands from the repository root:
 
 ```bash
+corepack enable
 pnpm install
-docker compose up -d postgres
+cp .env.example .env
+docker compose up -d --wait postgres
 pnpm db:migrate
 pnpm dev
 ```
 
-Abra `http://localhost:5173`. A API fica em `http://localhost:3333`.
+| Service              | Address                          |
+| -------------------- | -------------------------------- |
+| Frontend             | http://127.0.0.1:4173            |
+| API                  | http://127.0.0.1:3333            |
+| API health           | http://127.0.0.1:3333/api/health |
+| Interactive API docs | http://127.0.0.1:3333/api/docs   |
 
-Para rodar tudo em containers:
+A fresh database starts without months or sample transactions. Follow [Importing Financial Data](#importing-financial-data) to add a month, or open `/emprestimos` to use the loan ledger without importing statements.
+
+### Configuration
+
+Local development and production use the same variables from [`.env.example`](.env.example). Create one `.env` at the repository root locally, or at `~/finance/.env` on the VPS. Change values, not variable names; there are no separate local and production settings.
+
+| Variable              | Example                    | Purpose                                                                                                                                               |
+| --------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_IP`              | `127.0.0.1`                | Host address for published API/UI ports, Vite, and the allowed frontend origin.                                                                       |
+| `API_HOST`            | `0.0.0.0`                  | API listening interface. Keep `0.0.0.0` when using Docker so the proxy and port mapping can reach it.                                                 |
+| `API_PORT`            | `3333`                     | API port, used by the server, port mapping, health check, and frontend proxy.                                                                         |
+| `WEB_PORT`            | `4173`                     | Frontend port, used by both Vite and Nginx.                                                                                                           |
+| `LOG_LEVEL`           | `info`                     | API log level.                                                                                                                                        |
+| `POSTGRES_HOST`       | `127.0.0.1`                | Database address for host-based commands; also the local PostgreSQL port binding address. Both Composes set this to `postgres` inside API containers. |
+| `POSTGRES_PORT`       | `5432`                     | PostgreSQL server port and API/migration connection port.                                                                                             |
+| `POSTGRES_DB`         | `finance`                  | Database name.                                                                                                                                        |
+| `POSTGRES_USER`       | `finance`                  | Database user.                                                                                                                                        |
+| `POSTGRES_PASSWORD`   | `finance`                  | Database password. Replace the example with a strong password.                                                                                        |
+| `POSTGRES_VOLUME`     | `finance_finance-postgres` | Explicit persistent volume name. Keep the name of the existing volume in each installation.                                                           |
+| `DOCKERHUB_NAMESPACE` | `your-dockerhub-namespace` | Namespace of the published images; must match the GitHub variable used to publish them.                                                               |
+
+API startup, migrations, Drizzle commands, and Vite read the root `.env`; app-specific `.env` files are no longer used. Exported environment variables take precedence. Missing or invalid API settings fail at startup instead of silently selecting another database. Turbo forwards these variables and tracks the root `.env` for cache invalidation.
+
+There is no manually assembled `DATABASE_URL`, `CORS_ORIGIN`, `API_URL`, or `VITE_API_URL`. The API uses the individual database settings directly, so database credentials do not need URL encoding. CORS is derived from `APP_IP` and `WEB_PORT`. The browser always requests `/api` on the frontend's own origin; Vite proxies those requests during development, and Nginx does the same in Docker using `API_PORT` at container startup. Images contain no deployment-specific API address or database credentials.
+
+Choose a strong password, for example with `openssl rand -hex 32`, and protect `.env` with `chmod 600 .env`. Keep literal credentials single-quoted in `.env`, especially values containing `$` or `#`, so dotenv and Compose interpret them identically. Docker builds exclude the file. Changing a database name, user, or password in `.env` does not rename objects or rotate credentials in an existing PostgreSQL volume: migrate the existing database configuration explicitly, without deleting the volume.
+
+Set `POSTGRES_VOLUME` to the actual existing volume name before starting Docker. The old local Compose normally used `finance_finance-postgres`; the previous deployment Compose used `finance-postgres`. Keep those values in their respective installations if they already contain data. Changing the volume name selects another volume and can make the database appear empty; it does not migrate or erase the old volume.
+
+## Running With Docker
+
+To build and start all three services:
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 
-Nesse modo, use o endereço publicado em `docker-compose.yml`: na configuração atual, painel em `http://100.71.86.6:4173` e API em `http://100.71.86.6:3333`. O container da API executa as migrações antes de iniciar, incluindo `0001_loans.sql`; no desenvolvimento local, rode `pnpm db:migrate` antes de usar empréstimos. As migrações adicionam o ledger sem reimportar meses existentes. Preserve a configuração pessoal de rede do Compose; os endereços `localhost` deste README são do desenvolvimento fora dos containers.
+The API container applies pending migrations before starting. PostgreSQL data persists in a Docker volume.
 
-## Logs da API
+With the example configuration, the frontend is at `http://127.0.0.1:4173` and the API is at `http://127.0.0.1:3333`, both with Docker and `pnpm dev`. Local Compose publishes PostgreSQL on `POSTGRES_HOST:POSTGRES_PORT` for host-based development; deployment Compose does not publish it.
 
-A API usa Pino com middleware proprio do Hono e emite logs JSON na saida padrao,
-sem arquivos locais ou envio a terceiros. Para acompanhar no Docker:
+For access through Tailscale, set `APP_IP` to the host's Tailscale IPv4 address in `.env`. Keep `POSTGRES_HOST=127.0.0.1` for the private database binding. No Compose edits or frontend API URL changes are needed. After changing ports or addresses, restart the development processes or recreate the containers; the Nginx proxy is configured at container startup, not image build time.
 
 ```bash
+docker compose ps
 docker compose logs -f api
+docker compose stop
 ```
 
-Em desenvolvimento, `pnpm dev` (ou `pnpm --filter @finance/api dev`) formata a
-saida com `pino-pretty`: cores por nivel, data/hora local legivel e campos da
-requisicao organizados. O formatador e uma dependencia somente de desenvolvimento
-e e ativado pelo script `dev`, sem configuracao adicional. `start`, migracoes e
-Docker continuam emitindo JSON, sem cores; as protecoes de dados sao as mesmas.
+Do not use `docker compose down -v` unless you intentionally want to delete the database volume.
 
-Cada requisicao gera uma entrada com `requestId`, `method`, `route`, `status` e
-`durationMs`. O ID e gerado pelo servidor e devolvido no header `X-Request-Id`.
-Respostas 2xx/3xx usam `info`, 4xx usam `warn` e 5xx usam `error`. Erros inesperados
-incluem os frames da stack na mesma entrada, sem duplicar o log. Inicializacao,
-falhas do servidor e resultado das migracoes tambem sao registrados.
+## Importing Financial Data
 
-Bodies, query strings, headers e valores dos parametros de rota nao sao registrados.
-Rotas desconhecidas aparecem como `unmatched`. Mensagens brutas, causas e detalhes
-de erros sao omitidos porque podem conter SQL, credenciais e dados financeiros;
-os frames da stack permanecem disponiveis para diagnostico.
+Imports are explicit JSON batches, not automatic bank connections. Start with the [complete example payload](docs/month-import.example.json) and the `monthBatchImportSchema` definition in [`packages/contracts/src/index.ts`](packages/contracts/src/index.ts).
 
-O nivel padrao e `info`. Configure `LOG_LEVEL` no ambiente local ou no `.env` lido
-pelo Docker Compose (`trace`, `debug`, `info`, `warn`, `error`, `fatal` ou `silent`).
-Depois de alterar o nivel, recrie o container da API com `docker compose up -d api`.
-Nao ha alteracoes no logging do frontend.
-
-## Documentação da API
-
-Com a API em execução, acesse:
-
-- Scalar (documentação interativa): `http://localhost:3333/api/docs`.
-- Especificação OpenAPI em JSON: `http://localhost:3333/api/openapi.json`.
-
-A especificação é gerada automaticamente a partir dos contratos Zod compartilhados e dos metadados das rotas. Ela documenta health check, listagem e consulta de meses, importação, pessoas, empréstimos, devoluções e conferências, incluindo parâmetros, schemas e respostas de erro. O Scalar permite testar as requisições diretamente contra a API configurada, sem proxy externo. A importação acrescenta lotes ao mês sem substituir seu conteúdo. Em containers, use a base publicada no Compose também para `/api/docs` e `/api/openapi.json`.
-
-A interface Scalar carrega seus assets de uma CDN e precisa de acesso à internet para abrir. Isso não altera o funcionamento local do painel ou da API. A documentação e o JSON OpenAPI não exigem conexão com o PostgreSQL; consultas de dados, importações e escritas no ledger exigem o banco. A API não tem autenticação e deve ser usada apenas em ambiente pessoal de confiança, sem exposição pública.
-
-## Verificação e build
-
-O Biome cuida do lint, da organização de imports e da formatação de todo o monorepo,
-com configuração compartilhada em `biome.json`: indentação de 2 espaços, largura
-preferencial de 100 colunas, aspas simples em JavaScript/TypeScript e ponto e vírgula.
-Dependências, builds, migrações geradas e arquivos internos do OpenCode ficam fora
-da verificação. A configuração também respeita o `.gitignore`.
+To import the illustrative example into your local database:
 
 ```bash
-pnpm format        # Aplica somente a formatação
-pnpm format:check  # Verifica a formatação sem alterar arquivos
-pnpm lint:fix      # Aplica formatação, organiza imports e faz correções seguras de lint
+curl -X POST http://localhost:3333/api/months/import \
+  -H 'content-type: application/json' \
+  --data-binary @docs/month-import.example.json
 ```
 
-`pnpm lint` verifica lint, formatação e organização de imports sem alterar arquivos,
-inclusive no CI. A checagem de tipos continua sendo responsabilidade do TypeScript.
-Em editores com integração Biome, use a versão instalada no projeto e habilite a
-formatação ao salvar; os comandos acima também funcionam independentemente da IDE.
+This writes sample data. Replace it with a reviewed batch when importing your own finances.
 
-As regras recomendadas estão habilitadas. O uso de `any` continua permitido, como
-na configuração anterior. Alertas de elementos semânticos, foco por teclado nos
-componentes e chaves por índice no painel de auditoria ficam como avisos nesta
-migração, preservando os comportamentos existentes sem desativar os diagnósticos.
+### Batch Contract
+
+Each batch includes a stable UUID `importId`, month `id` (`YYYY-MM`), `label`, `currency`, `summary`, `categories`, `incomeSources`, `transactions`, and `importMetadata.detailCoverage: "complete"`.
+
+- Summaries, categories, and sources describe **only the transactions in that batch**, not the accumulated month. Detail must reconcile exactly in cents; BRL values allow at most two decimal places.
+- Multiple batches can extend the same month. Accepted imports append new movements without replacing existing content.
+- Transactions require `bankId`, `bankLabel`, and an opaque, stable `accountId`. Never use an actual account number as the identifier.
+- Use `sourceId` only when the bank supplies an original movement identifier. Do not invent one from a row number or a hash of date, description, and amount.
+- `income` movements reference an income source; `expense` movements reference a category. Transaction dates must belong to the batch month.
+- New batches require zero legacy `loansLentTotal` and `loanRepaymentsTotal` aggregates. Represent bank principal as detailed income or expenses linked to the ledger instead.
+
+### Safe Retries and Deduplication
+
+| Situation                                                                      | Result                                                |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| New accepted batch                                                             | `201`, with the consolidated month and import counts. |
+| Same `importId` and validated payload                                          | `200`, `imported: false`, and no new transactions.    |
+| Same `importId` with different content                                         | `409 Conflict`.                                       |
+| Known `bankId + accountId + sourceId` with identical data                      | Movement is not counted again.                        |
+| Same source identity with changed financial data, classification, or loan link | `409 Conflict`.                                       |
+| Ambiguous overlap without reliable original identifiers                        | `409`, requiring explicit reconciliation.             |
+
+After a timeout, retry with the **same UUID and approved payload**. Do not create another ID to bypass a conflict. Object property order does not affect replay matching; array order does.
+
+The month update and accepted batch record are committed in one transaction, with per-month locking to protect concurrent imports. The endpoint does not edit or replace existing movements. Historical incomplete or inconsistent months may need explicit reconciliation before they can accept new batches.
+
+### Metadata and Audit
+
+Imports can record source files and already-excluded internal transfers. These are importer declarations: the server does not read original statements, discover transfers, or verify that every source file was supplied. Use filenames only, without local paths, credentials, or account numbers.
+
+The API computes a read-only `audit` on month reads and import responses. It checks summary/detail consistency, categories, income sources, savings movements, missing information, and possible duplicates. Audit differences mean **actual minus expected**. Duplicate warnings are heuristics and never delete or merge transactions.
+
+For agent-assisted processing of CSV, PDF, spreadsheets, images, and other readable statements, the repository includes the [`financas-importacao-mensal` skill](.opencode/skills/financas-importacao-mensal/SKILL.md), with reconciliation and preview-confirmation guidance before any import request.
+
+## Financial Model
+
+### Income, Expenses, and Savings
+
+- Savings contributions are not operating expenses.
+- Savings withdrawals are not new operating income.
+- Net savings equal contributions minus withdrawals and may be negative.
+- Bank statement totals and operating totals are distinct; internal transfers should be excluded before import.
+- Transaction filters affect visible rows and filtered subtotals, not the official monthly summaries.
+
+### Personal Loans
+
+The `/emprestimos` page tracks **principal lent to other people**, not borrowing, automatic interest, or debt forgiveness. It supports people, loans, partial repayments by Pix, transfer, cash, or another method, and reviewed balance confirmations.
+
+The dashboard presents principal as an expense in the month of `lentOn` and repayments as income in the month of `paidOn`. Months containing only ledger activity also appear. Cash repayments reduce debt and appear in dashboard income, but do not invent bank statement credits.
+
+When an imported transaction already includes a loan movement, its `loanMovementId` must identify the **loan UUID for an expense** or the **repayment UUID for income**. The date, type, and amount must match exactly. This explicit link prevents double counting; name/date/amount similarities are not enough.
+
+Loan API amounts use integer `*Cents` fields, while monthly document amounts use BRL units. Writes use stable UUIDs, reject conflicting retries and overpayments, and require explicit purpose/receipt confirmations. A balance confirmation checks the reviewed repayment snapshot; recording another repayment clears the previous confirmation. Check for payments outside bank statements, including cash, before treating a balance as unpaid.
+
+### Exports
+
+Table exports respect the current rows, ordering, and applicable filters. Excel preserves numeric values; CSV uses UTF-8, semicolons, and decimal commas. Files are generated locally in the browser.
+
+JSON downloads contain imported consolidated documents, provenance, metadata, and audit results. They do not include synthetic ledger projections or the import-batch history. They are **not import payloads**, and they do not replace a full PostgreSQL backup. JSON export is unavailable for months that exist only in the loan ledger.
+
+## API Reference
+
+With the API running, open [Scalar](http://localhost:3333/api/docs) or retrieve the [OpenAPI JSON](http://localhost:3333/api/openapi.json).
+
+| Method | Endpoint                      | Purpose                                         |
+| ------ | ----------------------------- | ----------------------------------------------- |
+| `GET`  | `/api/health`                 | Service health check.                           |
+| `GET`  | `/api/months`                 | List available imported months.                 |
+| `GET`  | `/api/months/:id`             | Read an imported month and its audit.           |
+| `POST` | `/api/months/import`          | Append a validated import batch.                |
+| `GET`  | `/api/loans`                  | Read people and loan history.                   |
+| `GET`  | `/api/loans/:id`              | Read a loan, repayments, and remaining balance. |
+| `POST` | `/api/people`                 | Register a person.                              |
+| `POST` | `/api/loans`                  | Record principal lent.                          |
+| `POST` | `/api/loans/:id/repayments`   | Record a repayment.                             |
+| `POST` | `/api/loans/:id/confirmation` | Confirm a reviewed balance snapshot.            |
+
+See the generated reference for request schemas, response shapes, and errors. Invalid input returns `400`, missing resources return `404`, and reconciliation or idempotency conflicts return `409`.
+
+The documentation endpoints do not require a PostgreSQL connection, but data reads and writes do. Scalar loads its interface assets from a CDN and therefore needs internet access; the dashboard and API do not depend on that CDN to operate. In containers, use the API address published by your Compose configuration.
+
+## Development Commands
+
+Run these from the repository root:
+
+| Command             | Purpose                                                     |
+| ------------------- | ----------------------------------------------------------- |
+| `pnpm dev`          | Start frontend and API in watch mode.                       |
+| `pnpm build`        | Build all workspace packages.                               |
+| `pnpm typecheck`    | Run workspace TypeScript checks.                            |
+| `pnpm test`         | Run the API test suite through Turborepo.                   |
+| `pnpm lint`         | Check lint rules, formatting, and import organization.      |
+| `pnpm lint:fix`     | Apply formatting, import organization, and safe lint fixes. |
+| `pnpm format`       | Apply formatting only.                                      |
+| `pnpm format:check` | Check formatting without changing files.                    |
+| `pnpm db:generate`  | Generate a migration from Drizzle schema changes.           |
+| `pnpm db:migrate`   | Apply pending database migrations.                          |
+
+Biome configuration is shared in [`biome.json`](biome.json). Use the project-installed version in your editor. Migrations are versioned in `apps/api/drizzle`; apply them before running updated API code. Imports do not run migrations, and there is no automatic down-migration runner. Back up before schema changes and use a corrective migration rather than editing migrations already applied.
+
+## Testing and CI
 
 ```bash
 pnpm lint
@@ -103,148 +299,58 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` executa os testes essenciais da API e os testes de importação incremental: contratos, conciliação, centavos, empréstimos, sobreposição de extratos, reenvio idempotente e conflitos. Por padrão, não exige PostgreSQL, Docker ou navegador e não acessa o banco pessoal.
+The default tests cover financial contracts, cent arithmetic, audits, loans, incremental imports, overlapping statements, idempotent retries, and conflicts. They do not require Docker, a browser, or access to your personal database.
 
-Os testes `month-imports.integration.test.ts` usam PostgreSQL real quando `MONTH_IMPORT_TEST_DATABASE_URL` está definida. Use exclusivamente um banco descartável cujo nome termine em `_test`: a suíte aplica as migrações e limpa `months` e `month_imports` entre testes. Cobre concorrência, constraints, rollback e reenvio pela rota HTTP. Nunca aponte essa variável para o banco pessoal.
+### PostgreSQL Integration Tests
 
-```bash
-MONTH_IMPORT_TEST_DATABASE_URL=postgres://usuario:senha@localhost:5432/finance_import_test pnpm test
-```
-
-O frontend não possui suíte própria de testes nem dependências de teste. Lint, checagem de tipos e build continuam sendo executados; os fluxos de interface devem ser conferidos manualmente.
-
-O GitHub Actions executa lint, TypeScript do frontend, testes da API e build de todos os pacotes em pushes e pull requests, usando Node 22 e a versão do pnpm definida no `package.json`. Os builds da API e dos contratos já verificam os tipos, evitando repetir essa etapa no CI. O workflow também pode ser disparado manualmente pela aba Actions. O CI cria um serviço PostgreSQL descartável para os testes de integração, sem secrets ou acesso ao banco pessoal.
-
-## Dados e novo mês
-
-Um banco novo começa sem meses. Para adicionar dados, prepare um lote seguindo `monthBatchImportSchema` em `packages/contracts/src/index.ts` e importe-o pela API. É possível enviar vários lotes do mesmo banco e mês, inclusive com períodos sobrepostos.
-
-O formato contém `importId` (UUID estável do lote), `id` (mês `YYYY-MM`), `label`, `currency`, `summary`, `categories`, `incomeSources`, `transactions` e `importMetadata.detailCoverage: "complete"`. Resumo e categorias descrevem **somente os movimentos enviados nesse lote**, não o mês acumulado. Todos os tipos precisam estar detalhados e fechar exatamente em centavos com o resumo, categorias e fontes. Valores em BRL têm no máximo duas casas decimais. Um lote pode ser apenas uma parte do mês, mas não pode conter apenas uma amostra dos valores do seu próprio resumo.
-
-A API acrescenta os movimentos novos ao mês pelo `id`, sem apagar os anteriores:
+Set `MONTH_IMPORT_TEST_DATABASE_URL` to enable the real-database import suite:
 
 ```bash
-curl -X POST http://localhost:3333/api/months/import \
-  -H 'content-type: application/json' \
-  --data-binary @/caminho/para/seu-mes.json
+MONTH_IMPORT_TEST_DATABASE_URL=postgres://finance:finance@localhost:5432/finance_import_test pnpm test
 ```
 
-JSON inválido ou inconsistente retorna `400` com a mensagem de validação, sem deixar a interface em branco.
+> Create a separate disposable database first. Its name must end in **`_test`**. The suite applies migrations and clears `months` and `month_imports` between tests. Never point this variable at your personal or production database.
 
-### Lotes e idempotência
+Integration tests cover concurrency, database constraints, rollback, and HTTP replay behavior. The frontend currently has no automated test suite; verify UI flows manually alongside lint, type checking, and builds.
 
-Para importações assistidas por agente, a skill
-[`financas-importacao-mensal`](.opencode/skills/financas-importacao-mensal/SKILL.md)
-orienta leitura de CSV, PDF, planilhas, imagens e outros formatos legíveis,
-esclarecimento de dúvidas, montagem do JSON, prevenção de duplicações e confirmação
-da prévia antes de qualquer POST. Empréstimos são tratados como complemento.
+GitHub Actions runs lint, frontend type checking, API tests, and builds on pushes and pull requests, using `.env.example` as its non-secret configuration. API and contracts builds also check their TypeScript types. Real-database import tests require the explicit environment variable above; they are not enabled by the current CI workflow.
 
-- Gere um UUID `importId` por lote e preserve-o em reenvios. Mesmo UUID e conteúdo validado retornam `200`, `imported: false`, `addedTransactions: 0` e o mês atual, mesmo que outros lotes já tenham sido importados. A ordem das propriedades JSON não importa; a ordem dos arrays importa.
-- Novo lote aceito retorna `201`, `imported: true`, `importId`, `addedTransactions`, `duplicateTransactions` e `month` consolidado. Um lote pode ser novo e conter apenas movimentos já conhecidos: é registrado, mas não soma valores novamente.
-- O mesmo `importId` com conteúdo diferente retorna `409`. Não gere outro UUID para contornar conflito nem tente corrigir uma importação reenviando dados alterados. Esta rota não oferece substituição ou edição de movimentos existentes.
-- Cada lançamento exige `bankId`, `bankLabel` e `accountId`: use um apelido opaco e estável para a conta, nunca o número real. `sourceId` é opcional e deve ser o identificador original do movimento bancário, não um hash inventado de data/valor/descrição nem o número da linha no arquivo.
-- A identidade confiável é `bankId + accountId + sourceId`. Movimentos já recebidos com essa identidade e os mesmos dados não entram novamente nos totais. Dados financeiros, classificação ou vínculo de empréstimo diferentes para a mesma identidade retornam `409`. Duas compras iguais com IDs originais diferentes são preservadas.
-- Sem ID original em qualquer lado, uma coincidência de data, descrição normalizada, valor e tipo com origem compatível retorna `409` para conciliação. Identidade repetida dentro do próprio lote também é rejeitada. Nada é removido por heurística; se o banco não fornece ID, prepare lotes sem sobreposição ambígua.
-- A gravação do mês e do lote ocorre na mesma transação, com trava por mês inclusive antes de sua criação. Importações simultâneas não perdem dados; conflitos e falhas não persistem parte do lote. Após timeout, reenvie somente o mesmo UUID e payload aprovado; a proteção idempotente também vale sob concorrência.
-- Meses antigos continuam disponíveis no GET. Um mês incompleto, divergente ou com principal nos agregados legados retorna `409` ao tentar acrescentar dados; primeiro será necessária conciliação explícita. A migração não inventa identidades nem reconstrói lançamentos ausentes. Não existe nesta rota um mecanismo para substituir esse documento antigo.
-- `income` deve referenciar uma fonte, e `expense` uma categoria. Datas devem pertencer ao mês. `loansLentTotal` e `loanRepaymentsTotal` não podem ser diferentes de zero em lotes novos: detalhe o principal como `expense`/`income` vinculado ao ledger, sem duplicá-lo nos agregados. `savedNet` é aplicações menos resgates e pode ser negativo quando os resgates superam as aplicações, tanto no lote quanto no mês consolidado. `savedApplied` e `savedRedeemed` continuam não negativos; resgate não vira renda operacional.
+## Deployment
 
-### Banco e metadados
-
-O exemplo completo e importável está em [`docs/month-import.example.json`](docs/month-import.example.json). Seus valores são ilustrativos, não regras de negócio:
-
-```bash
-curl -X POST http://localhost:3333/api/months/import \
-  -H 'content-type: application/json' \
-  --data-binary @docs/month-import.example.json
-```
-
-- Novos lotes exigem banco e conta por transação. `bankId` tem até 120 caracteres; `bankLabel`, `accountId` e `sourceId`, até 200. Dados antigos ainda podem omitir banco e conta; o GET devolve bancos desconhecidos como `null`, e a interface exibe “Não informado”. Não se deduz banco pela descrição.
-- O mesmo `bankId` precisa usar o mesmo nome nas transações e fontes do mês. Reutilize IDs e nomes entre os meses para manter os filtros consistentes.
-- Novos lotes exigem `importMetadata.detailCoverage: "complete"`, indicando cobertura completa dos valores do lote, não que todos os extratos do mês já foram enviados. Nos documentos antigos, cobertura parcial ou desconhecida continua disponível para consulta.
-- `sources` lista até 1.000 arquivos/bancos considerados: `fileName` opcional (até 500 caracteres), `bankId` e `bankLabel` opcionais, mas juntos quando presentes. Arquivos sem banco também são aceitos. Informe apenas o nome do arquivo, sem caminhos locais, credenciais ou números de conta.
-- `ignoredTransfers` lista até 10.000 transferências internas previamente excluídas do resumo e das transações: `amount` não negativo, `date` opcional (`YYYY-MM-DD`), `description` opcional (até 2.000 caracteres), `fromBankId` e `toBankId` opcionais. Cada item representa uma transferência, não suas duas pontas. Essas informações são declaradas pelo importador, não deduzidas pelo servidor.
-- Metadados de lotes novos são acumulados sem apagar os anteriores. `sources` e `ignoredTransfers` são declarações do importador: entradas iguais vindas de lotes distintos podem aparecer mais de uma vez, mas nunca alteram os totais financeiros. Os limites também valem para o documento consolidado; excedê-los retorna `409`. Reenvio do mesmo lote não repete metadados.
-
-### Auditoria somente leitura
-
-O servidor calcula `audit` em cada GET e na resposta do POST, inclusive para meses antigos. Não é necessário enviar esse objeto; se enviado, é ignorado e recalculado. O resultado da auditoria não é persistido; os lotes aceitos ficam registrados separadamente em `month_imports`, com UUID, fingerprint e payload validado. Os metadados de origem ficam armazenados com o mês. A auditoria confere o documento importado consolidado, não a projeção que acrescenta movimentos do ledger na interface; lançamentos vinculados por `loanMovementId` continuam incluídos normalmente nos totais importados.
-
-- Compara gastos com a soma das categorias, renda com a soma das fontes, guardado líquido com aplicações menos resgates e totais do extrato com operações mais aplicações/resgates e os campos opcionais de empréstimos.
-- Soma separadamente transações `income`, `expense`, `saving` e `redemption`, usando magnitudes positivas, e compara com os totais oficiais correspondentes. Confere também os gastos detalhados de cada categoria e as entradas de cada fonte. Aplicações nunca entram no gasto operacional e resgates nunca entram na renda operacional.
-- Arredonda cada valor para centavos, com meio centavo afastado de zero, antes de somar. Cada conferência traz `expected`, `actual` e `difference` em reais: **diferença = apurado menos esperado**. Não altera os valores originais importados.
-- Conta todos os lançamentos com `categoryId: "sem-categoria"`, com total absoluto e total com sinal. Essa categoria precisa estar cadastrada no documento quando referenciada, como já exigido pelos payloads antigos.
-- Sinaliza possíveis duplicados pela combinação de data, descrição normalizada (caixa/espaços/Unicode), valor com sinal em centavos, tipo, categoria e ID do banco. Os índices são os da lista original, iniciando em zero. É uma heurística: compras legítimas iguais podem ser sinalizadas e duplicados com descrições/categorias diferentes podem não ser encontrados. Nenhum item é excluído ou mesclado.
-- Emite avisos para cobertura parcial/desconhecida, banco desconhecido, datas fora do mês, sem categoria e possíveis duplicados. `status` é `divergences` se qualquer diferença for diferente de zero, senão `warnings` se houver avisos, senão `ok`.
-- O GET mantém a compatibilidade com documentos históricos e sua tolerância de um centavo no resumo. A auditoria pode mostrar divergências desses documentos. O POST incremental é mais estrito: aceita somente lotes completamente detalhados e conciliados exatamente em centavos; não aceita diferenças entre resumo e detalhamento.
-- Transferências ignoradas e arquivos/bancos declarados são mostrados sem modificar os totais. O servidor não lê os extratos originais, não confirma que todos os arquivos foram enviados e não identifica automaticamente transferências entre contas. O ledger de empréstimos continua independente do mês.
-
-### Migrações
-
-A migração aditiva `apps/api/drizzle/0003_month_import_metadata.sql` acrescenta apenas `months.import_metadata JSONB` anulável, depois da migração `0002` de unicidade de pessoas. Os bancos das transações ficam no JSONB já existente, sem tabela nova, backfill destrutivo ou banco inventado para dados antigos. Aplique as migrações com `pnpm db:migrate` antes de executar esta versão da API; o comando também aplica migrações pendentes anteriores.
-
-A migração `0004_month_import_batches.sql` cria `month_imports` com chave UUID, referência ao mês, fingerprint, payload JSONB e data de aceitação. Não altera os meses existentes nem o ledger. A nova versão do POST exige `importId` e os campos de proveniência descritos acima; clientes antigos precisam se adaptar. Os GETs permanecem compatíveis. Nenhuma migração é aplicada automaticamente pela importação.
-
-O projeto não tem executor de migrações `down`. Para reversão, faça backup/exportação dos metadados e reverta primeiro a aplicação; gere uma nova migração corretiva com Drizzle removendo a coluna (`ALTER TABLE "months" DROP COLUMN "import_metadata";`), mantendo journal e snapshots coerentes. Isso remove os metadados, mas não os resumos nem o JSON de transações. Não altere manualmente migrações já aplicadas ou o journal do banco. Nenhuma migração é aplicada automaticamente pela importação.
-
-## Regras financeiras
-
-- Dinheiro guardado/aplicado não é gasto.
-- Resgate de dinheiro guardado não é renda operacional nova.
-- Entradas, gastos e movimentações de reserva aparecem separados.
-- A seleção de categoria filtra apenas os lançamentos, sem alterar os totais oficiais armazenados.
-
-## Empréstimos
-
-Acesse `/emprestimos`, mesmo sem meses importados. A tela cadastra pessoas e empréstimos, registra devoluções parciais por Pix, transferência, dinheiro ou outro meio, e mostra histórico e saldo por pessoa entre meses. Os formulários exigem confirmação explícita da finalidade e do recebimento. Antes de conferir saldo em aberto, verifique pagamentos fora do extrato, inclusive dinheiro; ausência de crédito não prova falta de pagamento. Datas desconhecidas exigem esclarecimento, não uma data inventada para salvar.
-
-O ledger persiste em `people`, `loans` e `loan_repayments`, separado do JSONB mensal. Ele trata somente de principal concedido a terceiros, não de crédito tomado pelo usuário, juros automáticos ou perdão/ajuste de dívida. Nomes de pessoas são únicos, ignorando maiúsculas/minúsculas e espaços extras. Essa regra é garantida por índice único no PostgreSQL, inclusive em cadastros simultâneos. UUIDs continuam internos e não aparecem nos textos ou rótulos acessíveis da interface. A migração de unicidade não mescla nem exclui pessoas: se houver duplicatas preexistentes, resolva a identidade antes de aplicá-la.
-
-O painel compõe os meses em memória a partir dos documentos importados e do ledger: principal emprestado é **gasto no mês de `lentOn`**, na categoria **Empréstimos concedidos**; cada devolução é **ganho no mês de `paidOn`**, na fonte **Devoluções de empréstimos**, inclusive dinheiro. Meses que tenham somente empréstimos ou devoluções também aparecem. Resumos, tabelas, gráficos e exportações usam a mesma composição. Não são gravadas cópias nos meses, e reimportar um extrato não apaga o ledger. Os totais bancários `statement*` permanecem os do extrato, sem inventar crédito bancário para dinheiro recebido em espécie. O mês composto é uma projeção para consulta, não um payload para reimportação.
-
-| Método e rota                      | Payload ou resposta                                                                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/loans`                   | `{ people, loans }`, histórico completo                                                                                               |
-| `GET /api/loans/:id`               | `{ loan }`, incluindo devoluções, `repaidCents`, `remainingCents` e `confirmedOn`                                                     |
-| `POST /api/people`                 | `{ id, name }`; retorna `{ person }`                                                                                                  |
-| `POST /api/loans`                  | `{ id, personId, principalCents, lentOn, purposeConfirmed: true }`; opcionais `dueOn`, `description`, `sourceKey`; retorna `{ loan }` |
-| `POST /api/loans/:id/repayments`   | `{ id, amountCents, paidOn, method, receivedConfirmed: true }`; opcionais `note`, `sourceKey`; retorna `{ loan }`                     |
-| `POST /api/loans/:id/confirmation` | `{ confirmedOn, repaidCents }`; retorna `{ loan }`                                                                                    |
-
-IDs são UUIDs estáveis do cliente; escritas usam JSON estrito. Campos `*Cents` são centavos inteiros até `2147483647`, com principal/devolução positivos e saldos/snapshot não negativos. Datas reais usam `YYYY-MM-DD`; vencimento e pagamento não podem anteceder o empréstimo. `method` aceita `pix`, `transfer`, `cash`, `other`; as duas confirmações booleanas exigem o literal `true`.
-
-Criação ou nova conferência retorna `201`; replay idêntico retorna `200`. Mesmo UUID com dados diferentes, ou `sourceKey` já usado com outro UUID, retorna `409`, sem merge. `sourceKey` é opcional, não vazio e único por tipo de registro (devoluções têm unicidade entre todos os empréstimos). Quando conhecida, compartilhe a proveniência banco/conta/ID original com a memória de reconciliação mensal, sem adivinhar identificadores. Omissão de `description`/`note` equivale a texto vazio; `dueOn`/`sourceKey` omitidos retornam `null`. Após resposta incerta, consulte o remoto antes de retry intencional e preserve UUID/payload; não gere outro ID para contornar conflito.
-
-A conferência exige exatamente o snapshot `repaidCents` revisado pelo usuário (`409` se mudou) e data que cubra empréstimo e todos os pagamentos, sem ser futura. Tela e API usam `America/Sao_Paulo` (horário de Brasília) como calendário de referência. Um novo pagamento limpa `confirmedOn`; conferência não presume ausência de pagamentos após essa data. Sobrepagamento retorna `409`, dados/datas inválidos `400`, pessoa ou empréstimo inexistente `404`.
-
-No resumo mensal, `loansLentTotal` e `loanRepaymentsTotal` são opcionais e usam **reais BRL**, como os demais totais do mês, não centavos. Incluem somente principal bancário do recorte:
+Production uses [`docker-compose.deploy.yml`](docker-compose.deploy.yml), independently of the local Compose setup.
 
 ```text
-statementIncomeTotal = incomeTotal + savedRedeemed + (loanRepaymentsTotal ?? 0)
-statementExpenseTotal = expenseTotal + savedApplied + (loansLentTotal ?? 0)
+Push to main
+    -> Lint (failure blocks delivery)
+    -> Build API and web images
+    -> Publish latest tags to Docker Hub
+    -> Deploy over SSH to the VPS
+    -> Update Compose only if its content changed
+    -> Pull images, apply migrations, and wait for healthy services
 ```
 
-Ausência dos opcionais vale zero e preserva JSONs antigos. Esses agregados são o formato legado para principal bancário separado dos gastos/ganhos do documento importado; a composição também os apresenta como gastos/ganhos. Dinheiro em espécie reduz a dívida e entra nos ganhos do painel, mas nunca cria fluxo bancário no documento importado.
+The VPS does not build source code or need Node.js/pnpm. The deployment directory contains `docker-compose.deploy.yml` and a persistent `.env`, without scripts or source code. Create `~/finance/.env` from the same [`.env.example`](.env.example) used locally, fill in all the application/database settings, and restrict its permissions with `chmod 600 ~/finance/.env`. CD reads this file without copying or overwriting it. The database reuses the persistent volume selected by `POSTGRES_VOLUME` and has no published production port. API and web ports bind to `APP_IP`, which can be the VPS Tailscale IP. Existing `.env` files must be updated to this shared contract before deploying these images.
 
-Quando um empréstimo ou devolução já estiver contabilizado em `expenseTotal`/`incomeTotal` do extrato importado, o lançamento `expense`/`income` correspondente pode conter `loanMovementId`: UUID do **empréstimo** na saída ou UUID da **devolução** na entrada. Esse vínculo explícito impede uma segunda soma pelo ledger. Não use o UUID da pessoa nem `sourceKey` como substituto. Data, tipo e valor devem corresponder exatamente, e o vínculo não pode se repetir. Sem vínculo, coincidências de data/valor/nome não autorizam deduplicação automática. Para novas importações bancárias, prefira esse detalhamento vinculado, já incluído nas categorias/fontes e nos totais oficiais, sem somar o mesmo valor novamente nos agregados legados. Se houver principal bancário nos agregados legados e também movimentos não vinculados no ledger para o mesmo mês, a tela pede conciliação em vez de adivinhar a sobreposição. A API de meses continua retornando os documentos importados, não a projeção do painel.
+Configure repository variable `DOCKERHUB_NAMESPACE` to match the namespace in `.env`. No application address, port, or database credential is needed in GitHub. `VPS_PORT` is optional and defaults to `22`. Configure secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `VPS_HOST`, `VPS_USER`, `VPS_SSH_PRIVATE_KEY`, and `VPS_SSH_KNOWN_HOSTS`. These are delivery credentials, separate from application configuration. CD logs into Docker Hub on the VPS at each deployment; credentials may persist in `~/.docker/config.json`. Verify the SSH host key before configuring `VPS_SSH_KNOWN_HOSTS`. The VPS user needs Docker access without sudo. Tailscale is managed separately from the application and workflow.
 
-## Consulta na interface
+Deployments are serialized, and failed migrations or health checks do **not** trigger automatic rollback. Reverting an image does not reverse database migrations. Keep off-server backups and test restoration; persistent volumes alone are not backups.
 
-- As visões mensais fazem apenas GET. Busca, período inclusivo, tipo, categoria e ordenação são estados locais, sem escrita. A tela `/emprestimos` também faz POST nas rotas do ledger descritas acima.
-- “Todos os meses” soma os resumos e categorias compostos a partir dos extratos e empréstimos. As médias usam a quantidade de meses disponíveis, inclusive meses sem extrato ou sem lançamentos detalhados.
-- Todos os lançamentos recebidos aparecem sem paginação, com contagem e total filtrado com sinal. Esse total pode diferir dos resumos oficiais quando o detalhamento é uma amostra.
-- Clique na tabela de categorias ou nas barras para filtrar os detalhes. “Sem categoria” mostra quantidade e total dos lançamentos recebidos nessa categoria.
-- Trocar o mês limpa os filtros; limpar a categoria preserva os demais filtros. A evolução compara todos os meses disponíveis, independentemente do filtro dos detalhes.
-- Tabelas, abas e gráficos usam rolagem controlada em telas pequenas. Os eixos monetários são abreviados; tooltips e a tabela de evolução preservam valores completos. Não há gráfico de pizza/rosca.
-- As tabelas de lançamentos, categorias e comparativo mensal têm ícones para baixar Excel (.xlsx), PDF e CSV. A exportação ocorre no navegador, sem envio a terceiros, e usa as mesmas linhas e a mesma ordem da tabela, respeitando os filtros aplicáveis. Excel preserva valores numéricos; CSV usa UTF-8, ponto e vírgula e vírgula decimal. Tabelas vazias ficam com os downloads desabilitados.
-- O banco aparece na tabela e nas exportações de lançamentos. O filtro lista somente bancos presentes nas transações do período, com “Todos os bancos” e “Não informado” quando necessário. Combina com categoria, busca, tipo, datas e ordenação; o subtotal é explicitamente filtrado e os cartões mensais não mudam.
-- “Baixar JSON”, junto à seleção do período, exporta o documento consolidado como `financas-YYYY-MM.json`. Em “Todos os meses”, exporta `financas-todos-os-meses.json` com `{ "months": [...] }`. É uma exportação para consulta/backup, não um lote de importação: não contém `importId` nem substitui o histórico de lotes. Não a envie diretamente ao POST, especialmente com dados legados incompletos. O JSON usa indentação de dois espaços e preserva resumo, categorias, fontes, transações, banco, `accountId`, `sourceId`, `loanMovementId`, metadados e auditoria. Não exporta a projeção do ledger nem movimentos virtuais: em meses existentes apenas no ledger, o download fica desabilitado. Filtros da tabela não afetam o JSON. Apenas campos financeiros/proveniência conhecidos são exportados, sem propriedades internas do banco/interface ou credenciais.
+## Logging and Operations
 
-## Decisões técnicas
+The API uses Pino to write structured JSON to standard output, with no application log files or external log forwarding. Development uses `pino-pretty` for readable output; production and migration logs remain JSON.
 
-- Escolhi Hono com `@hono/node-server` por ser um backend TypeScript pequeno e adequado para uma API local.
-- Mantive o documento mensal completo em uma coluna JSONB do PostgreSQL. Para este painel pessoal isso simplifica importação e preserva exatamente os totais oficiais. O ledger de empréstimos usa três tabelas relacionais independentes para pessoas, principal e devoluções.
-- Usei MUI para componentes e MUI X Charts para barras e evolução; Tailwind fica responsável pelo layout e pela linguagem visual.
-- TanStack Query cuida do estado remoto, TanStack Router das visões de resumo, gráficos e empréstimos e TanStack Table da tabela de lançamentos.
-- Não usei autenticação porque o escopo é somente local e pessoal.
-- O Compose separa frontend, API e PostgreSQL. O frontend de produção é servido por Nginx.
+Requests include a server-generated `requestId`, HTTP method, route pattern, status, and duration. The ID is returned as `X-Request-Id`. Successful responses use `info`, client errors use `warn`, and server errors use `error`.
+
+Request bodies, query strings, headers, route parameter values, and raw error messages are not logged. Unexpected errors retain stack frames for diagnosis without exposing raw SQL, credentials, or financial data through error details.
+
+```bash
+# Local containers
+docker compose logs -f api
+
+# Production, from the VPS deployment directory
+# Compose reads the persistent .env in this directory.
+docker compose -f docker-compose.deploy.yml ps
+docker compose -f docker-compose.deploy.yml logs -f api
+```
+
+Set `LOG_LEVEL` to `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. After changing the Compose environment, recreate the API container for the setting to take effect.

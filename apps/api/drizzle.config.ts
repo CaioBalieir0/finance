@@ -1,11 +1,9 @@
-import 'dotenv/config';
 import { defineConfig } from 'drizzle-kit';
+import { databaseConfig } from './src/env';
 
 export default defineConfig({
   dialect: 'postgresql',
   schema: './src/schema.ts',
   out: './drizzle',
-  dbCredentials: {
-    url: process.env.DATABASE_URL ?? 'postgres://finance:finance@localhost:5432/finance',
-  },
+  dbCredentials: databaseConfig,
 });

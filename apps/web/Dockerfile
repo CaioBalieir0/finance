@@ -8,11 +8,8 @@ COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/contracts packages/contracts
 COPY apps/web apps/web
 RUN pnpm install --frozen-lockfile
-ARG VITE_API_URL=http://localhost:3333
-ENV VITE_API_URL=$VITE_API_URL
 RUN pnpm --filter @finance/web build
 
 FROM nginx:1.27-alpine
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
-COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
+COPY apps/web/nginx.conf.template /etc/nginx/templates/default.conf.template

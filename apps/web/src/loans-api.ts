@@ -7,8 +7,6 @@ import type {
   Person,
 } from '@finance/contracts';
 
-const apiUrl = import.meta.env.VITE_API_URL ?? '';
-
 export class LoanHttpError extends Error {
   constructor(
     public readonly status: number,
@@ -21,7 +19,7 @@ export class LoanHttpError extends Error {
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(
-    `${apiUrl}${path}`,
+    path,
     body === undefined
       ? undefined
       : {

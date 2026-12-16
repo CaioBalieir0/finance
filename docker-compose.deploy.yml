@@ -1,0 +1,63 @@
+name: finance
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    command: ["postgres", "-p", "${POSTGRES_PORT:?Set POSTGRES_PORT}"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+    volumes:
+      - finance-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -p ${POSTGRES_PORT:?Set POSTGRES_PORT}',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/finance-api:latest
+    restart: unless-stopped
+    environment:
+      APP_IP: ${APP_IP:?Set APP_IP}
+      API_HOST: ${API_HOST:?Set API_HOST}
+      API_PORT: ${API_PORT:?Set API_PORT}
+      WEB_PORT: ${WEB_PORT:?Set WEB_PORT}
+      LOG_LEVEL: ${LOG_LEVEL:?Set LOG_LEVEL}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: ${POSTGRES_PORT:?Set POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${APP_IP:?Set APP_IP}:${API_PORT:?Set API_PORT}:${API_PORT:?Set API_PORT}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:$${API_PORT}/api/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  web:
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/finance-web:latest
+    restart: unless-stopped
+    environment:
+      API_PORT: ${API_PORT:?Set API_PORT}
+      WEB_PORT: ${WEB_PORT:?Set WEB_PORT}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${APP_IP:?Set APP_IP}:${WEB_PORT:?Set WEB_PORT}:${WEB_PORT:?Set WEB_PORT}"
+
+volumes:
+  finance-postgres:
+    name: ${POSTGRES_VOLUME:?Set POSTGRES_VOLUME to the existing database volume name}
