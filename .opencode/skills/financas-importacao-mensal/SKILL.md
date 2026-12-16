@@ -25,8 +25,14 @@ As fontes atuais de verdade, relativas à raiz do projeto, são:
 
 - `packages/contracts/src/index.ts`: `monthBatchImportSchema` para o POST; `monthSchema` para leitura de meses, inclusive legados. Validar apenas com `monthSchema` não basta para importar.
 - `apps/api/src/month-import-router.ts`, `month-import-service.ts` e `month-imports.ts`: validação, idempotência, consolidação e conflitos.
-- `/api/openapi.json` e `/api/docs`: documentação da API. A porta local padrão é 3333; confirme host, ambiente e versão em execução, sem presumir que a API remota já recebeu as migrações.
+- `/api/openapi.json` e `/api/docs`: documentação da API. Confirme a versão em execução, sem presumir que a API remota já recebeu as migrações.
 - `GET /api/months` e `GET /api/months/:id`: consulte documentos existentes, categorias, fontes, bancos e possíveis sobreposições antes do envio. Falha de consulta não significa mês vazio; somente `404` confirma ausência.
+
+**Destino padrão:** use a API da VPS em `http://100.116.130.24:3333` para consultas, importações e conferência de persistência.
+
+Antes de iniciar operações na API, verifique a disponibilidade com `GET http://100.116.130.24:3333/api/health`, usando timeout limitado.
+
+Se a API estiver inacessível, retornar erro ou uma resposta inesperada, informe o problema e **sempre pergunte ao usuário como proceder antes de continuar as operações na API**. Não troque automaticamente para `localhost`, `127.0.0.1` ou outra instância, nem inicie serviços locais. Outro destino exige orientação explícita do usuário.
 
 Não altere a aplicação, migre o banco ou reescreva documentos históricos durante uma importação sem autorização separada. Se o contrato vigente não representar os dados reais, bloqueie o POST e explique a limitação.
 
