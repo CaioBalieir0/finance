@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "esbuild src/server.ts src/migrate.ts --bundle --platform=node --format=esm --target=node22 --packages=external --alias:@finance/contracts=../../packages/contracts/src/index.ts --outdir=dist",
     "dev": "tsx watch src/server.ts | pino-pretty --colorize --translateTime 'SYS:standard' --ignore pid,hostname,service",
     "start": "tsx src/server.ts",
     "lint": "biome check .",
@@ -32,6 +32,7 @@
     "@types/pg": "^8.11.10",
     "@vitest/coverage-v8": "2.1.9",
     "drizzle-kit": "^0.28.1",
+    "esbuild": "^0.28.2",
     "pino-pretty": "^13.2.0",
     "tsx": "^4.19.2",
     "vitest": "^2.1.8"
