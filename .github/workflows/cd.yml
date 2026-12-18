@@ -113,4 +113,6 @@ jobs:
           docker compose --env-file .env -f docker-compose.deploy.yml pull
 
           docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait --wait-timeout 180 --remove-orphans
+
+          docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait --wait-timeout 180 --force-recreate --no-deps api web
           REMOTE
