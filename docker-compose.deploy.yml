@@ -41,6 +41,7 @@ services:
     restart: "no"
     logging: *default-logging
     entrypoint: ["/bin/sh", "-c", '/usr/bin/timeout -k 10 1800 "$$@"; exit $$?', "sh"]
+    command: ["sh", "-c", "node dist/migrate.js && exec node dist/server.js"]
     environment:
       APP_IP: ${APP_IP:?Set APP_IP}
       API_HOST: ${API_HOST:?Set API_HOST}
