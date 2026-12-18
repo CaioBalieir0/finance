@@ -3,7 +3,11 @@ import { visibleCategories } from '@finance/contracts';
 import { BarChart, LineChart } from '@mui/x-charts';
 import type { ReactNode } from 'react';
 import { formatCurrency } from '../utils';
+import { summarizePaymentMethods } from '../view-model';
 import { TableExportActions } from './TableExportActions';
+
+const formatNumber = new Intl.NumberFormat('pt-BR');
+const formatMethodList = new Intl.ListFormat('pt-BR');
 
 export function ChartsView({
   month,
@@ -135,6 +139,8 @@ export function ChartsView({
           </p>
         )}
       </ChartCard>
+
+      <PaymentMethodCharts month={month} />
 
       <ChartCard title="Comparativo entre meses" eyebrow="evolução">
         {chronologicalMonths.length === 0 ? (
@@ -283,6 +289,100 @@ export function ChartsView({
         O comparativo mensal usa os totais oficiais, independentemente do filtro de categorias.
       </p>
     </div>
+  );
+}
+
+function PaymentMethodCharts({ month }: { month: Month }) {
+  const { methods, unknown } = summarizePaymentMethods(month.transactions);
+  const metrics = [
+    {
+      key: 'count',
+      title: 'Quantidade de pagamentos',
+      leader: 'Mais usado',
+      color: '#4f8d62',
+      format: (value: number) => formatNumber.format(value),
+    },
+    {
+      key: 'total',
+      title: 'Valor total gasto',
+      leader: 'Maior valor gasto',
+      color: '#487881',
+      format: formatCurrency,
+    },
+  ] as const;
+
+  return (
+    <ChartCard title="Gastos por forma de pagamento" eyebrow="formas de pagamento">
+      <p className="mx-3 mb-3 text-xs text-[#6e7d74]">
+        {month.label} · Gastos registrados no período, sem empréstimos.
+      </p>
+      {methods.length === 0 ? (
+        <p className="px-3 py-5 text-sm text-[#52635a]">
+          Nenhum gasto com forma de pagamento informada neste período.
+        </p>
+      ) : (
+        <div className="grid gap-4 px-3 sm:grid-cols-2">
+          {metrics.map(({ key, title, leader, color, format }) => {
+            const ranked = [...methods].sort((a, b) => b[key] - a[key]);
+            const maximum = ranked[0][key];
+            const leaders = ranked.filter((entry) => entry[key] === maximum);
+            return (
+              <div key={key} className="min-w-0">
+                <h3 className="text-sm font-bold text-[#173d36]">{title}</h3>
+                <BarChart
+                  layout="horizontal"
+                  height={ranked.length * 34 + 55}
+                  margin={{ left: 66, right: 14, top: 10, bottom: 32 }}
+                  xAxis={[
+                    {
+                      min: 0,
+                      tickNumber: 4,
+                      valueFormatter: (value: number) =>
+                        key === 'count' && !Number.isInteger(value)
+                          ? ''
+                          : formatNumber.format(value),
+                      tickLabelStyle: { fontSize: 10 },
+                    },
+                  ]}
+                  yAxis={[{ scaleType: 'band', data: ranked.map((entry) => entry.label) }]}
+                  series={[
+                    {
+                      data: ranked.map((entry) => entry[key]),
+                      color,
+                      valueFormatter: (value) => format(value ?? 0),
+                    },
+                  ]}
+                  tooltip={{ trigger: 'item' }}
+                  skipAnimation
+                />
+                <p className="text-xs font-semibold text-[#173d36]">
+                  {`${leader}: ${formatMethodList.format(leaders.map((entry) => entry.label))} · ${format(maximum)}`}
+                </p>
+                <details className="mt-2 text-xs text-[#52635a]">
+                  <summary className="cursor-pointer">
+                    Ver dados: {title.toLocaleLowerCase('pt-BR')}
+                  </summary>
+                  <ul className="mt-1 space-y-1">
+                    {ranked.map((entry) => (
+                      <li key={entry.method}>
+                        {entry.label}: {format(entry[key])}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {unknown.count > 0 && (
+        <p className="mx-3 mt-3 text-xs text-[#52635a]">
+          Não informado: {formatNumber.format(unknown.count)}{' '}
+          {unknown.count === 1 ? 'pagamento' : 'pagamentos'} · {formatCurrency(unknown.total)} fora
+          dos rankings.
+        </p>
+      )}
+    </ChartCard>
   );
 }
 
