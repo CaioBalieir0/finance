@@ -18,6 +18,7 @@
     {
       "date": "2026-01-10",
       "description": "Lanche em dinheiro (exemplo ficticio)",
+      "paymentMethod": "cash",
       "categoryId": "alimentacao",
       "type": "expense",
       "amount": -12.34,

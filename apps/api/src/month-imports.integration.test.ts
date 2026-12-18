@@ -127,10 +127,13 @@ describe.skipIf(!url)('importacao com PostgreSQL isolado', () => {
   });
 
   it('persiste sobreposicao uma vez e retorna o mes atual no replay antigo', async () => {
-    const first = batch();
+    const purchase = { ...transaction, paymentMethod: 'pix', note: 'Pão, leite' };
+    const first = batch([purchase]);
     expect((await post(first)).status).toBe(201);
+    const saved = await app.request(`/api/months/${first.id}`);
+    expect((await saved.json()).transactions[0]).toMatchObject(purchase);
     expect(
-      (await post(batch([transaction, { ...transaction, sourceId: 'movimento-2', amount: -20 }])))
+      (await post(batch([purchase, { ...transaction, sourceId: 'movimento-2', amount: -20 }])))
         .status,
     ).toBe(201);
     const before = await state();

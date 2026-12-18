@@ -131,6 +131,8 @@ export const transactionSchema = z
       .refine(isValidDate, 'Data inválida'),
     description: z.string().min(1),
     categoryId: z.string().min(1),
+    note: z.string().optional().describe('Observação livre, separada da descrição original'),
+    paymentMethod: z.enum(['card', 'pix', 'cash']).optional().describe('Omitir se desconhecido'),
     type: z.enum(['income', 'expense', 'saving', 'redemption']),
     amount: money,
     origin: z
@@ -164,6 +166,11 @@ export const transactionSchema = z
   .superRefine((transaction, context) => {
     const issue = (path: string, message: string) =>
       context.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+    if (
+      transaction.paymentMethod !== undefined &&
+      (transaction.paymentMethod === 'cash') !== (transaction.origin === 'cash')
+    )
+      issue('paymentMethod', 'A forma de pagamento deve ser compatível com a origem em dinheiro');
     if (transaction.origin === 'cash') {
       if (!transaction.cashMovementId)
         issue('cashMovementId', 'Dinheiro exige UUID interno estavel, separado do ID bancario');
