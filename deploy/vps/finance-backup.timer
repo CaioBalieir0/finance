@@ -1,0 +1,10 @@
+[Unit]
+Description=Backup diário do Finance às 03h de São Paulo
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 America/Sao_Paulo
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Publicar o backup diário do Finance
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.app/finance
+EnvironmentFile=%h/.config/finance-backup/config.env
+ExecStart=/bin/bash %h/.app/finance/backup-db.sh %h/.local/state/finance-backup
+Nice=10
+TimeoutStartSec=1h

@@ -8,3 +8,4 @@ coverage
 **/.env.*
 !**/.env.example
 2026-10.json
+.backups
