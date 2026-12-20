@@ -112,5 +112,6 @@ jobs:
 
           docker compose --env-file .env -f docker-compose.deploy.yml pull
 
+          trap 'docker compose --env-file .env -f docker-compose.deploy.yml ps --all || true' ERR
           docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait --wait-timeout 180 --remove-orphans
           REMOTE

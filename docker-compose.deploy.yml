@@ -52,9 +52,11 @@ services:
       - "${APP_IP:?Set APP_IP}:${API_PORT:?Set API_PORT}:${API_PORT:?Set API_PORT}"
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:$${API_PORT}/api/health || exit 1"]
-      interval: 5s
+      interval: 30s
+      start_interval: 2s
+      start_period: 120s
       timeout: 5s
-      retries: 12
+      retries: 3
 
   web:
     image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/finance-web:latest
@@ -68,6 +70,13 @@ services:
         condition: service_healthy
     ports:
       - "${APP_IP:?Set APP_IP}:${WEB_PORT:?Set WEB_PORT}:${WEB_PORT:?Set WEB_PORT}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:$${WEB_PORT}/"]
+      interval: 30s
+      start_interval: 2s
+      start_period: 20s
+      timeout: 5s
+      retries: 3
 
 volumes:
   finance-postgres:
