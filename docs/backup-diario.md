@@ -6,11 +6,11 @@ O PostgreSQL continua na VPS. O timer gera um `pg_dump` por streaming, com compr
 
 Como o usuário que já executa o Compose de produção, disponibilize **somente** estes três arquivos na VPS:
 
-| Origem no repositório | Destino na VPS |
-|---|---|
-| `scripts/vps/backup-db.sh` | `~/.app/finance/backup-db.sh` |
+| Origem no repositório               | Destino na VPS                                  |
+| ----------------------------------- | ----------------------------------------------- |
+| `scripts/vps/backup-db.sh`          | `~/.app/finance/backup-db.sh`                   |
 | `deploy/vps/finance-backup.service` | `~/.config/systemd/user/finance-backup.service` |
-| `deploy/vps/finance-backup.timer` | `~/.config/systemd/user/finance-backup.timer` |
+| `deploy/vps/finance-backup.timer`   | `~/.config/systemd/user/finance-backup.timer`   |
 
 No Arch e na VPS: Bash, `curl`, `jq`, `flock` (util-linux), GNU coreutils e `systemd --user`. Na VPS também são necessários `tzdata` e Docker Compose. O `pg_dump` já está no contêiner PostgreSQL. O serviço usa o `.env` e o `docker-compose.deploy.yml` existentes em `~/.app/finance`.
 
