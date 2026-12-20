@@ -3,5 +3,6 @@ dist
 .turbo
 .env
 coverage
+/.backups/
 /2026-10.json
 /docs/superpowers/
