@@ -29,6 +29,45 @@ export function bankLabel(transaction: Transaction): string {
   return transaction.bankId == null ? 'Não informado' : transaction.bankLabel || transaction.bankId;
 }
 
+const paymentMethodLabels = {
+  card: 'Cartão',
+  pix: 'Pix',
+  cash: 'Dinheiro',
+  unknown: 'Não informado',
+} satisfies Record<NonNullable<Transaction['paymentMethod']> | 'unknown', string>;
+
+function paymentMethod(transaction: Transaction) {
+  return transaction.paymentMethod ?? (transaction.origin === 'cash' ? 'cash' : 'unknown');
+}
+
+export function paymentMethodLabel(transaction: Transaction): string {
+  return paymentMethodLabels[paymentMethod(transaction)];
+}
+
+export function summarizePaymentMethods(transactions: Transaction[]) {
+  const totals = {
+    card: { count: 0, cents: 0 },
+    pix: { count: 0, cents: 0 },
+    cash: { count: 0, cents: 0 },
+    unknown: { count: 0, cents: 0 },
+  };
+  for (const transaction of transactions) {
+    if (transaction.type !== 'expense' || transaction.loanMovementId) continue;
+    const method = totals[paymentMethod(transaction)];
+    method.count += 1;
+    method.cents += Math.round(Math.abs(transaction.amount) * 100);
+  }
+  const methods = (['card', 'pix', 'cash'] as const)
+    .filter((method) => totals[method].count > 0)
+    .map((method) => ({
+      method,
+      label: paymentMethodLabels[method],
+      count: totals[method].count,
+      total: totals[method].cents / 100,
+    }));
+  return { methods, unknown: { count: totals.unknown.count, total: totals.unknown.cents / 100 } };
+}
+
 export function bankOptions(rows: TransactionRow[]): { value: string; label: string }[] {
   const banks = new Map(
     rows
@@ -65,7 +104,7 @@ export function filterTransactions(rows: TransactionRow[], filters: Filters): Tr
   const query = normalize(filters.search.trim());
   return rows.filter(
     (row) =>
-      normalize(`${row.description} ${row.categoryLabel}`).includes(query) &&
+      normalize(`${row.description} ${row.categoryLabel} ${row.note ?? ''}`).includes(query) &&
       (filters.category === 'all' || row.categoryId === filters.category) &&
       (filters.bank === 'all' || bankValue(row) === filters.bank) &&
       (filters.type === 'all' || row.type === filters.type) &&

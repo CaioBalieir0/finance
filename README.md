@@ -384,6 +384,8 @@ Configure repository variable `DOCKERHUB_NAMESPACE` to match the namespace in `.
 
 Deployments are serialized, and failed migrations or health checks do **not** trigger automatic rollback. Reverting an image does not reverse database migrations. Keep off-server backups and test restoration; persistent volumes alone are not backups.
 
+Production `api` and `web` run under a 30-minute timeout. Starting the stack or deploying keeps both containers active for 30 minutes; then they exit and only PostgreSQL stays running. Each deployment recreates `api` and `web` to restart that window. Memory limits also cap PostgreSQL at 256 MiB (with 64 MiB of shared buffers and 256 MiB of swap), the API at 192 MiB, and the web container at 32 MiB. To use the app again, run `docker compose -f docker-compose.deploy.yml up -d` from the VPS deployment directory; if the containers are still running, `docker compose -f docker-compose.deploy.yml restart api web` resets the 30-minute window.
+
 ## Logging and Operations
 
 The API uses Pino to write structured JSON to standard output, with no application log files or external log forwarding. Development uses `pino-pretty` for readable output; production and migration logs remain JSON.

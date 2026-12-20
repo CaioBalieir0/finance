@@ -10,7 +10,7 @@ import {
 import { ArrowDownLeft, ArrowUpRight, PiggyBank } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { formatCurrency, formatDate, transactionTypeLabel } from '../utils';
-import { bankLabel, type TransactionRow } from '../view-model';
+import { bankLabel, paymentMethodLabel, type TransactionRow } from '../view-model';
 import { TableExportActions } from './TableExportActions';
 
 export function TransactionsTable({
@@ -39,10 +39,15 @@ export function TransactionsTable({
       accessorKey: 'description',
       header: 'Descrição',
       enableSorting: false,
-      cell: ({ getValue }) => (
-        <span className="transaction-description font-semibold text-[#33463c]">
-          {getValue<string>()}
-        </span>
+      cell: ({ row }) => (
+        <div className="transaction-description">
+          <span className="font-semibold text-[#33463c]">{row.original.description}</span>
+          {row.original.note?.trim() && (
+            <span className="mt-1 block whitespace-pre-line text-xs text-[#52635a]">
+              {row.original.note}
+            </span>
+          )}
+        </div>
       ),
     },
     {
@@ -61,6 +66,12 @@ export function TransactionsTable({
       accessorFn: bankLabel,
       header: 'Origem',
       sortingFn: (a, b) => bankLabel(a.original).localeCompare(bankLabel(b.original), 'pt-BR'),
+      cell: ({ getValue }) => <span className="text-sm text-[#52635a]">{getValue<string>()}</span>,
+    },
+    {
+      id: 'paymentMethod',
+      accessorFn: paymentMethodLabel,
+      header: 'Forma de pagamento',
       cell: ({ getValue }) => <span className="text-sm text-[#52635a]">{getValue<string>()}</span>,
     },
     {
@@ -113,8 +124,10 @@ export function TransactionsTable({
           columns: [
             { label: 'Data' },
             { label: 'Descrição' },
+            { label: 'Observação' },
             { label: 'Categoria' },
             { label: 'Origem' },
+            { label: 'Forma de pagamento' },
             { label: 'Tipo' },
             { label: 'Valor', format: 'currency' },
           ],
@@ -123,13 +136,17 @@ export function TransactionsTable({
             .rows.map(({ original: row }) => [
               formatDate(row.date),
               row.description,
+              row.note ?? '',
               row.categoryLabel,
               bankLabel(row),
+              paymentMethodLabel(row),
               transactionTypeLabel(row.type),
               row.amount,
             ]),
           footer: [
             'Total filtrado (com sinal)',
+            '',
+            '',
             '',
             '',
             '',
@@ -146,7 +163,7 @@ export function TransactionsTable({
         aria-label="Lançamentos, role horizontalmente para ver todas as colunas"
         tabIndex={0}
       >
-        <table className="transactions-table w-full min-w-[800px] text-left">
+        <table className="transactions-table w-full min-w-[940px] text-left">
           <caption className="sr-only">
             Lançamentos recebidos. Use os cabeçalhos para ordenar.
           </caption>

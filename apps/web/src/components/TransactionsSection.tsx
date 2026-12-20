@@ -40,7 +40,7 @@ export function TransactionsSection({
       </h2>
       <div className="filters-grid my-5">
         <TextField
-          label="Buscar descrição ou categoria"
+          label="Buscar descrição, categoria ou observação"
           size="small"
           value={filters.search}
           onChange={(event) => setFilters({ ...filters, search: event.target.value })}

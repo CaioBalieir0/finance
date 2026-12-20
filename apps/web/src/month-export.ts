@@ -25,6 +25,8 @@ export function createMonthExport(months: Month[], allMonths: boolean) {
       pick(item, [
         'date',
         'description',
+        'note',
+        'paymentMethod',
         'categoryId',
         'type',
         'amount',

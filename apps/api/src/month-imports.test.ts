@@ -231,11 +231,13 @@ describe('consolidacao de lotes mensais', () => {
   });
 
   it('desconta sobreposicoes confiaveis antes de somar resumo e categorias', () => {
-    const first = mergeMonthBatch(undefined, batch()).month;
+    const purchase = { ...movement, paymentMethod: 'pix', note: 'Pão, leite' };
+    const first = mergeMonthBatch(undefined, batch([purchase])).month;
     const result = mergeMonthBatch(
       first,
-      batch([movement, { ...movement, sourceId: 'movimento-2', amount: -20 }]),
+      batch([purchase, { ...movement, sourceId: 'movimento-2', amount: -20 }]),
     );
+    expect(result.month.transactions[0]).toMatchObject(purchase);
     expect(result).toMatchObject({ addedTransactions: 1, duplicateTransactions: 1 });
     expect(result.month.summary.expenseTotal).toBe(30);
     expect(result.month.summary.statementExpenseTotal).toBe(30);
@@ -265,6 +267,11 @@ describe('consolidacao de lotes mensais', () => {
 
   it('rejeita identidade repetida com valor ou classificacao diferentes', () => {
     const first = mergeMonthBatch(undefined, batch()).month;
+    for (const changed of [
+      { ...movement, paymentMethod: 'card' },
+      { ...movement, note: 'Leite' },
+    ])
+      expect(() => mergeMonthBatch(first, batch([changed]))).toThrow(/identidade/i);
     expect(() => mergeMonthBatch(first, batch([{ ...movement, amount: -20 }]))).toThrow(
       /identidade/i,
     );

@@ -32,6 +32,8 @@
     {
       "date": "2026-09-02",
       "description": "Compra",
+      "paymentMethod": "card",
+      "note": "Pão, leite",
       "categoryId": "compras",
       "type": "expense",
       "amount": -50,

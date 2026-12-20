@@ -50,6 +50,8 @@ export function mergeMonthBatch(existing: Month | undefined, input: unknown) {
   const equivalent = (left: Transaction, right: Transaction) =>
     signature(left) === signature(right) &&
     left.categoryId === right.categoryId &&
+    left.note === right.note &&
+    (left.paymentMethod ?? left.origin) === (right.paymentMethod ?? right.origin) &&
     (left.loanMovementId ?? null) === (right.loanMovementId ?? null) &&
     (left.bankLabel ?? null) === (right.bankLabel ?? null);
   const compatibleOrigin = (left: Transaction, right: Transaction) =>

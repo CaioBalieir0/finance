@@ -145,9 +145,12 @@ select {
   width: 150px;
 }
 .transactions-table th:nth-child(5) {
-  width: 125px;
+  width: 150px;
 }
 .transactions-table th:nth-child(6) {
+  width: 125px;
+}
+.transactions-table th:nth-child(7) {
   width: 185px;
 }
 .transaction-description {

@@ -59,6 +59,8 @@ const monthExample: Month = {
     {
       date: '2026-01-10',
       description: 'Mercado',
+      paymentMethod: 'pix',
+      note: 'Pão, leite',
       categoryId: 'alimentacao',
       type: 'expense',
       amount: -200,
@@ -81,6 +83,7 @@ const monthExample: Month = {
     {
       date: '2026-01-12',
       description: 'Lanche em dinheiro',
+      paymentMethod: 'cash',
       categoryId: 'alimentacao',
       type: 'expense',
       amount: -25,
@@ -181,6 +184,7 @@ export const importMonthDocumentation = describeRoute({
   tags: ['Meses'],
   summary: 'Acrescentar um lote ao mes sem substituir os dados existentes',
   description: [
+    'Cada lançamento pode incluir paymentMethod (card, pix ou cash) e note (observação livre, separada da descrição original). Omita o método se desconhecido. Para cash, use origin: "cash" e cashMovementId. Mudanças nesses campos para a mesma identidade não atualizam o lançamento; retornam 409.',
     'importId UUID e obrigatorio e identifica o lote globalmente. Novo lote retorna 201 com imported=true. Reenvio do mesmo UUID e conteudo validado retorna 200 com imported=false, addedTransactions=0 e o mes atual. UUID com conteudo diferente retorna 409. A ordem das propriedades JSON nao importa; a ordem dos arrays importa.',
     'Aceita varios lotes do mesmo banco/conta/mes, inclusive com periodos sobrepostos. Cada lote descreve somente os valores enviados, nao o resumo acumulado do mes. Os totais sao somados apenas para movimentos novos.',
     'Lancamentos bancarios continuam sem origin e exigem bankId, bankLabel e accountId opaco e estavel, sem numero real de conta. sourceId opcional e exclusivamente o ID original do movimento no banco, nunca inventado a partir de data/descricao/valor. Sua identidade e bankId + accountId + sourceId. IDs confiaveis diferentes mantem compras iguais separadas.',
