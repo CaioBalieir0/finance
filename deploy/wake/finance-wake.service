@@ -1,0 +1,15 @@
+[Unit]
+Description=Finance wake-on-request proxy
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+WorkingDirectory=%h/.app/finance
+ExecStart=%h/.app/finance/finance-wake
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=45
+TimeoutStopSec=40
+
+[Install]
+WantedBy=default.target

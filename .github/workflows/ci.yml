@@ -13,6 +13,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  wake-proxy:
+    name: Wake proxy
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/wake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: deploy/wake/go.mod
+          cache: false
+      - run: go test -race ./...
+
   validate:
     name: Lint, types, tests and build
     runs-on: ubuntu-latest

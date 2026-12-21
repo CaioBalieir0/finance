@@ -31,6 +31,16 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: deploy/wake/go.mod
+          cache: false
+
+      - name: Build the Linux wake proxy
+        working-directory: deploy/wake
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o finance-wake .
+
       - name: Check configuration
         run: |
           test -n "$DOCKERHUB_NAMESPACE"
@@ -69,7 +79,7 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
 
-      - name: Update Compose if changed and deploy
+      - name: Deploy the wake proxy and refresh application images
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -85,35 +95,57 @@ jobs:
 
           target="$VPS_USER@$VPS_HOST"
 
-          local_hash=$(sha256sum docker-compose.deploy.yml)
-
-          remote_hash=$(ssh -o StrictHostKeyChecking=yes -p "$VPS_PORT" "$target" \
-            'mkdir -p ~/.app/finance && if test -f ~/.app/finance/docker-compose.deploy.yml; then sha256sum ~/.app/finance/docker-compose.deploy.yml; fi')
-
-          if [ "${local_hash%% *}" != "${remote_hash%% *}" ]; then
-            scp -o StrictHostKeyChecking=yes -P "$VPS_PORT" \
-              docker-compose.deploy.yml \
-              "$target:.app/finance/docker-compose.deploy.yml.next"
-
-            ssh -o StrictHostKeyChecking=yes -p "$VPS_PORT" "$target" \
-              'cd ~/.app/finance &&
-               docker compose --env-file .env -f docker-compose.deploy.yml.next config --quiet &&
-               mv docker-compose.deploy.yml.next docker-compose.deploy.yml'
+          ssh -o StrictHostKeyChecking=yes -p "$VPS_PORT" "$target" bash -s <<'REMOTE'
+          set -euo pipefail
+          if [ "$(uname -m)" != x86_64 ] || [ "$(loginctl show-user "$(id -un)" -p Linger --value)" != yes ]; then
+            echo "Finance requires an x86_64 VPS and systemd user lingering for $(id -un)." >&2
+            exit 1
           fi
+          systemctl --user show-environment >/dev/null
+          test -f ~/.app/finance/.env
+          mkdir -p ~/.app/finance/.incoming ~/.config/systemd/user
+          REMOTE
+
+          scp -o StrictHostKeyChecking=yes -P "$VPS_PORT" \
+            docker-compose.deploy.yml deploy/wake/finance-wake deploy/wake/finance-wake.service \
+            "$target:.app/finance/.incoming/"
 
           ssh -o StrictHostKeyChecking=yes -p "$VPS_PORT" "$target" bash -s <<'REMOTE'
           set -euo pipefail
-
+          umask 077
           cd ~/.app/finance
+          unit="$HOME/.config/systemd/user/finance-wake.service"
+          next=(docker compose --project-directory "$PWD" --env-file .env -f .incoming/docker-compose.deploy.yml)
 
-          test -f .env
+          "${next[@]}" config --quiet
+          (
+            flock -x -w 240 9
+            "${next[@]}" pull api web
+            "${next[@]}" up -d --no-recreate --wait --wait-timeout 60 postgres
+            if [ ! -f "$unit" ]; then
+              # On the first upgrade, free the public ports still owned by the old containers.
+              "${next[@]}" stop api web
+            fi
+            mv .incoming/docker-compose.deploy.yml docker-compose.deploy.yml
+          ) 9>.wake-compose.lock
 
-          docker compose --env-file .env -f docker-compose.deploy.yml config --quiet
-
-          docker compose --env-file .env -f docker-compose.deploy.yml pull
-
-          trap 'docker compose --env-file .env -f docker-compose.deploy.yml ps --all || true' ERR
-          docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait --wait-timeout 180 --remove-orphans
-
-          docker compose --env-file .env -f docker-compose.deploy.yml up -d --wait --wait-timeout 180 --force-recreate --no-deps api web
+          changed=false
+          if ! cmp -s .incoming/finance-wake finance-wake; then
+            chmod 755 .incoming/finance-wake
+            mv .incoming/finance-wake finance-wake
+            changed=true
+          fi
+          if ! cmp -s .incoming/finance-wake.service "$unit"; then
+            install -m 644 .incoming/finance-wake.service "$unit.next"
+            mv "$unit.next" "$unit"
+            systemctl --user daemon-reload
+            changed=true
+          fi
+          systemctl --user enable finance-wake.service
+          if [ "$changed" = true ]; then
+            systemctl --user restart finance-wake.service
+          else
+            systemctl --user start finance-wake.service
+          fi
+          rm -f .incoming/finance-wake .incoming/finance-wake.service
           REMOTE

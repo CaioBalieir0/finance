@@ -374,17 +374,21 @@ Push to main
     -> Build API and web images
     -> Publish latest tags to Docker Hub
     -> Deploy over SSH to the VPS
-    -> Update Compose only if its content changed
-    -> Pull images, apply migrations, and wait for healthy services
+    -> Install/update the wake proxy and pull app images
+    -> On the next wake, apply migrations and wait for healthy services
 ```
 
-The VPS does not build source code or need Node.js/pnpm. The deployment directory contains `docker-compose.deploy.yml` and a persistent `.env`, without scripts or source code. Create `~/finance/.env` from the same [`.env.example`](.env.example) used locally, fill in all the application/database settings, and restrict its permissions with `chmod 600 ~/finance/.env`. CD reads this file without copying or overwriting it. The database reuses the persistent volume selected by `POSTGRES_VOLUME` and has no published production port. API and web ports bind to `APP_IP`, which can be the VPS Tailscale IP. Existing `.env` files must be updated to this shared contract before deploying these images.
+The x86-64 VPS needs Docker Compose, `flock`, and systemd. CI compiles the proxy and sends the executable; the VPS needs no Go, Node.js, or pnpm. Before the first deployment, enable lingering with `sudo loginctl enable-linger <VPS_USER>` so the user service runs after logout and starts at boot.
+
+Create `~/.app/finance/.env` from [`.env.example`](.env.example), fill in the application and database settings, and restrict access with `chmod 600 ~/.app/finance/.env`. CD reads the file without overwriting it. PostgreSQL reuses the volume selected by `POSTGRES_VOLUME`. The proxy listens on `APP_IP` (which can be the VPS Tailscale IP) at `WEB_PORT` and `API_PORT`. Docker publishes the backends on dynamic loopback ports used by the proxy. Restart `finance-wake.service` after changing any of these three listener settings.
 
 Configure repository variable `DOCKERHUB_NAMESPACE` to match the namespace in `.env`. No application address, port, or database credential is needed in GitHub. `VPS_PORT` is optional and defaults to `22`. Configure secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `VPS_HOST`, `VPS_USER`, `VPS_SSH_PRIVATE_KEY`, and `VPS_SSH_KNOWN_HOSTS`. These are delivery credentials, separate from application configuration. CD logs into Docker Hub on the VPS at each deployment; credentials may persist in `~/.docker/config.json`. Verify the SSH host key before configuring `VPS_SSH_KNOWN_HOSTS`. The VPS user needs Docker access without sudo. Tailscale is managed separately from the application and workflow.
 
 Deployments are serialized, and failed migrations or health checks do **not** trigger automatic rollback. Reverting an image does not reverse database migrations. Keep off-server backups and test restoration; persistent volumes alone are not backups.
 
-Production `api` and `web` run under a 30-minute timeout. Starting the stack or deploying keeps both containers active for 30 minutes; then they exit and only PostgreSQL stays running. Each deployment recreates `api` and `web` to restart that window. Memory limits also cap PostgreSQL at 256 MiB (with 64 MiB of shared buffers and 256 MiB of swap), the API at 192 MiB, and the web container at 32 MiB. To use the app again, run `docker compose -f docker-compose.deploy.yml up -d` from the VPS deployment directory; if the containers are still running, `docker compose -f docker-compose.deploy.yml restart api web` resets the 30-minute window.
+The first request to either port after an idle period wakes Web and API together. The proxy waits for both healthchecks to pass before forwarding requests. If startup fails, it returns HTTP 503 and a later request can retry. The containers stop after 30 minutes without application traffic, counted from the end of the last active request. Compose healthchecks and requests to `/api/health` do not wake the app or renew the idle period; `/api/health` returns 503 while it is asleep.
+
+PostgreSQL and the proxy stay up when the app sleeps. Container memory limits are 256 MiB for PostgreSQL, 192 MiB for the API, and 32 MiB for Web. Deploying pulls application images without waking sleeping containers or replacing running ones. New images and migrations take effect on the next wake.
 
 ## Logging and Operations
 
@@ -402,6 +406,7 @@ docker compose logs -f api
 # Compose reads the persistent .env in this directory.
 docker compose -f docker-compose.deploy.yml ps
 docker compose -f docker-compose.deploy.yml logs -f api
+journalctl --user -u finance-wake.service -f
 ```
 
 Set `LOG_LEVEL` to `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. After changing the Compose environment, recreate the API container for the setting to take effect.
