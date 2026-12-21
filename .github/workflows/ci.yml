@@ -16,6 +16,9 @@ jobs:
   wake-proxy:
     name: Wake proxy
     runs-on: ubuntu-latest
+    environment:
+      name: ci
+      deployment: false
     defaults:
       run:
         working-directory: deploy/wake
@@ -31,6 +34,9 @@ jobs:
     name: Lint, types, tests and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment:
+      name: ci
+      deployment: false
     steps:
       - name: Checkout
         uses: actions/checkout@v4
