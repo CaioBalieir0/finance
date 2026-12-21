@@ -6,9 +6,9 @@ PostgreSQL stays on the VPS. The timer streams a lightly compressed `pg_dump` wi
 
 As the user who runs the production Compose stack, install **only** these three files on the VPS:
 
-| Repository source                   | VPS destination                               |
-| ----------------------------------- | --------------------------------------------- |
-| `scripts/vps/backup-db.sh`           | `~/.app/finance/backup-db.sh`                  |
+| Repository source                   | VPS destination                                 |
+| ----------------------------------- | ----------------------------------------------- |
+| `scripts/vps/backup-db.sh`          | `~/.app/finance/backup-db.sh`                   |
 | `deploy/vps/finance-backup.service` | `~/.config/systemd/user/finance-backup.service` |
 | `deploy/vps/finance-backup.timer`   | `~/.config/systemd/user/finance-backup.timer`   |
 
