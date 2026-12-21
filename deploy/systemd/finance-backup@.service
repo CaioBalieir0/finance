@@ -1,0 +1,17 @@
+[Unit]
+Description=Sync Finance backups to the local checkout
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=3600
+StartLimitBurst=12
+
+[Service]
+Type=oneshot
+WorkingDirectory=%f
+ExecStart=/usr/bin/env bash "%f/scripts/sync-backups.sh"
+Restart=on-failure
+RestartSec=300
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=default.target

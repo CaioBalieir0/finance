@@ -1,5 +1,5 @@
 ---
-name: financas-importacao-mensal
+name: monthly-finance-import
 description: Use when the user provides bank statements, card bills, receipts, or payment confirmations in CSV, PDF, XLSX, image, OFX, JSON, or other formats, or asks to record, import, or reconcile monthly expenses and income in the finance app.
 ---
 
@@ -28,7 +28,17 @@ Sources of truth (paths are relative to the repository root):
 - `/api/openapi.json` and `/api/docs`: API documentation. Check the deployed version; do not assume the remote API has received local migrations.
 - `GET /api/months` and `GET /api/months/:id`: check existing documents, categories, income sources, banks, and potential overlaps before submitting. A failed lookup does not mean the month is empty. Only `404` confirms it is absent.
 
-**Default destination:** use the VPS API at `http://100.116.130.24:3333` for reads, imports, and persistence checks. Before using the API, check `GET http://100.116.130.24:3333/api/health` with a bounded timeout.
+Use the authorized deployment's API base URL for reads, imports, and persistence checks. If the approved address is not already configured, ask the user for it. On a VPS using wake-on-request, the proxy listens on the configured API address and forwards to the containers' automatically assigned loopback ports. There is no need to discover a container port.
+
+With `FINANCE_API_URL` set to the approved API base URL, check the deployed contract with a read-only request that can wake the app:
+
+```bash
+api_url=${FINANCE_API_URL:?Set the approved API base URL}
+curl --fail --silent --show-error --connect-timeout 5 --max-time 300 \
+  "${api_url%/}/api/openapi.json"
+```
+
+Allow for the cold start and check that the response is the expected OpenAPI document. `/api/health` does not wake the app and normally returns `503` while it sleeps. Use the OpenAPI request above to distinguish sleep from a failed startup. See [Deployment](../../../README.md#deployment).
 
 If the API is unreachable, returns an error, or responds unexpectedly, report the problem and **ask the user how to proceed before continuing API operations**. Do not switch to `localhost`, `127.0.0.1`, or another instance, or start local services automatically. Using another destination requires explicit direction.
 
@@ -61,7 +71,7 @@ Reuse category and income-source IDs and names confirmed in the project or by th
 
 Group questions by transaction. Give the date, description, amount, source, and decision needed. For example: “On the Itaú statement, was the R$120 Pix to Ana on December 5, 2026 a purchase, a gift, a loan, or a transfer between your accounts?” Do not ask again about an already confirmed transaction or generalize one answer to similar transactions.
 
-**Read the [detailed financial rules](references/regras-financeiras.md)** before finalizing classification and reconciliation. They cover categories, investments, transfers, and the ledger. For confirmed loans, follow the loan supplement. Do not create a debt or record a repayment automatically. Permission to import expenses does not authorize a ledger write.
+**Read the [detailed financial rules](references/financial-rules.md)** before finalizing classification and reconciliation. They cover categories, investments, transfers, and the ledger. For confirmed loans, follow the loan supplement. Do not create a debt or record a repayment automatically. Permission to import expenses does not authorize a ledger write.
 
 ## 4. Check for duplicates before building the batch
 

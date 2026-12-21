@@ -271,7 +271,7 @@ Imports can record source files and already-excluded internal transfers. These a
 
 The API computes a read-only `audit` on month reads and import responses. It checks summary/detail consistency, categories, income sources, savings movements, missing information, and possible duplicates. Audit differences mean **actual minus expected**. Duplicate warnings are heuristics and never delete or merge transactions.
 
-For agent-assisted processing of CSV, PDF, spreadsheets, images, and other readable statements, the repository includes the [`financas-importacao-mensal` skill](.opencode/skills/financas-importacao-mensal/SKILL.md), with reconciliation and preview-confirmation guidance before any import request.
+For agent-assisted processing of CSV, PDF, spreadsheets, images, and other readable statements, the repository includes the [`monthly-finance-import` skill](.opencode/skills/monthly-finance-import/SKILL.md), with reconciliation and preview-confirmation guidance before any import request.
 
 ## Financial Model
 
@@ -389,6 +389,8 @@ Deployments are serialized, and failed migrations or health checks do **not** tr
 The first request to either port after an idle period wakes Web and API together. The proxy waits for both healthchecks to pass before forwarding requests. If startup fails, it returns HTTP 503 and a later request can retry. The containers stop after 30 minutes without application traffic, counted from the end of the last active request. Compose healthchecks and requests to `/api/health` do not wake the app or renew the idle period; `/api/health` returns 503 while it is asleep.
 
 PostgreSQL and the proxy stay up when the app sleeps. Container memory limits are 256 MiB for PostgreSQL, 192 MiB for the API, and 32 MiB for Web. Deploying pulls application images without waking sleeping containers or replacing running ones. New images and migrations take effect on the next wake.
+
+See [Daily backups](docs/daily-backups.md) for VPS backup scheduling and local synchronization.
 
 ## Logging and Operations
 
