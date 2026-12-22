@@ -5,17 +5,32 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_failure:
+        description: Fail intentionally for testing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy
+  group: ${{ github.event_name == 'workflow_dispatch' && 'cd-failure-test' || 'deploy' }}
   cancel-in-progress: false
 
 jobs:
+  failure-test:
+    name: Intentional CD failure
+    if: github.event_name == 'workflow_dispatch' && inputs.force_failure
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail intentionally
+        run: exit 1
+
   deploy:
     if: >-
+      github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'success'
 

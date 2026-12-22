@@ -4,17 +4,31 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      force_failure:
+        description: Fail intentionally for testing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.force_failure && '-failure-test' || '' }}
   cancel-in-progress: true
 
 jobs:
+  failure-test:
+    name: Intentional CI failure
+    if: github.event_name == 'workflow_dispatch' && inputs.force_failure
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail intentionally
+        run: exit 1
+
   wake-proxy:
     name: Wake proxy
+    if: github.event_name != 'workflow_dispatch' || !inputs.force_failure
     runs-on: ubuntu-latest
     environment:
       name: ci
@@ -32,6 +46,7 @@ jobs:
 
   validate:
     name: Lint, types, tests and build
+    if: github.event_name != 'workflow_dispatch' || !inputs.force_failure
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
